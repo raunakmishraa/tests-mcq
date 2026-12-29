@@ -1,0 +1,34 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE TABLE IF NOT EXISTS users (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text UNIQUE NOT NULL, name text NOT NULL,
+ password_hash text NOT NULL, role text NOT NULL DEFAULT 'student' CHECK(role IN ('student','editor','reviewer','admin')),
+ goal text, created_at timestamptz DEFAULT now(), disabled boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_limits (key text PRIMARY KEY, attempts integer NOT NULL, window_start timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS blueprints (id text PRIMARY KEY, config jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS questions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), blueprint_id text NOT NULL REFERENCES blueprints(id),
+ topic text NOT NULL, stem text NOT NULL, options jsonb NOT NULL CHECK(jsonb_array_length(options)=4),
+ correct smallint NOT NULL CHECK(correct BETWEEN 0 AND 3), explanation text NOT NULL, source text NOT NULL,
+ license text NOT NULL, difficulty text NOT NULL CHECK(difficulty IN ('easy','medium','hard')),
+ demo boolean NOT NULL DEFAULT false, status text NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','in_review','approved','published','retired')),
+ author_id uuid REFERENCES users(id), reviewer_id uuid REFERENCES users(id), created_at timestamptz DEFAULT now(),
+ fingerprint text UNIQUE NOT NULL
+);
+CREATE TABLE IF NOT EXISTS attempts (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id), blueprint_id text REFERENCES blueprints(id),
+ mode text NOT NULL CHECK(mode IN ('practice','mock','sample')), request_key uuid NOT NULL,
+ started_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz, submitted_at timestamptz,
+ items jsonb NOT NULL, rule jsonb NOT NULL, answers jsonb NOT NULL DEFAULT '{}', result jsonb,
+ UNIQUE(user_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS attempts_user_idx ON attempts(user_id,started_at DESC);
+CREATE INDEX IF NOT EXISTS question_bank_idx ON questions(blueprint_id,status,topic,demo);
+CREATE TABLE IF NOT EXISTS bookmarks(user_id uuid REFERENCES users(id),question_id uuid REFERENCES questions(id),PRIMARY KEY(user_id,question_id));
+CREATE TABLE IF NOT EXISTS entitlements(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid NOT NULL REFERENCES users(id),starts_at timestamptz NOT NULL DEFAULT now(),ends_at timestamptz NOT NULL,revoked boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS reports(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid NOT NULL REFERENCES users(id),question_id uuid NOT NULL REFERENCES questions(id),reason text NOT NULL,created_at timestamptz DEFAULT now(),status text NOT NULL DEFAULT 'open');
+CREATE TABLE IF NOT EXISTS audit_events(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,actor_id uuid REFERENCES users(id),action text NOT NULL,entity_id text,created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS plans(code text PRIMARY KEY, price_paisa int CHECK(price_paisa>=0), duration_days int CHECK(duration_days>0), active boolean DEFAULT false);
+CREATE TABLE IF NOT EXISTS orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES users(id),plan_code text REFERENCES plans(code),amount_paisa int NOT NULL CHECK(amount_paisa>=0),currency text NOT NULL DEFAULT 'NPR',status text NOT NULL DEFAULT 'pending',provider_ref text UNIQUE,created_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS payment_events(provider text,event_id text,order_id uuid REFERENCES orders(id),received_at timestamptz DEFAULT now(),PRIMARY KEY(provider,event_id));

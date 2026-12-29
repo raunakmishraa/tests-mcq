@@ -1,0 +1,12 @@
+[
+ ["human-physiology","Which chamber pumps oxygenated blood into the systemic circulation?",["Right atrium","Right ventricle","Left atrium","Left ventricle"],3,"The left ventricle pumps oxygenated blood into the aorta."],
+ ["immunity","Which type of cell differentiates into antibody-secreting plasma cells?",["B lymphocyte","Erythrocyte","Platelet","Neutrophil"],0,"Activated B lymphocytes can differentiate into plasma cells that secrete antibodies."],
+ ["cell","Which organelle is the main site of aerobic ATP production in eukaryotic cells?",["Golgi apparatus","Mitochondrion","Lysosome","Nucleus"],1,"Mitochondria carry out oxidative phosphorylation."],
+ ["genetics","In a cross Aa × Aa, what fraction of offspring is expected to have genotype aa?",["1/2","3/4","1/4","1"],2,"The Punnett square yields AA, Aa, Aa and aa in equal proportions."],
+ ["physical-chemistry","How many moles are present in 18 g of water (molar mass 18 g/mol)?",["0.5","1","2","18"],1,"Amount in moles equals mass divided by molar mass: 18/18 = 1."],
+ ["organic","Which functional group is present in ethanol?",["Carboxyl","Aldehyde","Hydroxyl","Ketone"],2,"Ethanol contains an alcohol hydroxyl group (-OH)."],
+ ["mechanics","A 2 kg object accelerates at 3 m/s². What is its net force?",["1.5 N","5 N","6 N","9 N"],2,"Newton's second law gives F = ma = 6 N."],
+ ["current","A 6 Ω resistor carries 2 A. What is the potential difference?",["3 V","8 V","12 V","18 V"],2,"Ohm's law gives V = IR = 12 V."],
+ ["numerical","What is the next number in the sequence 3, 6, 12, 24?",["30","36","42","48"],3,"Each number is twice the preceding number."],
+ ["logical","All roses are flowers. Some flowers are red. Which conclusion necessarily follows?",["All roses are red","All red things are roses","All roses are flowers","No roses are red"],2,"Only the first premise is guaranteed; redness of roses is not established."]
+]

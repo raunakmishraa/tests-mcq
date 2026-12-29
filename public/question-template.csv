@@ -1,0 +1,2 @@
+topic,stem,A,B,C,D,correct,explanation,source,license,difficulty,demo
+mechanics,"A 3 kg object accelerates at 2 m/s². What net force acts on it?",2 N,3 N,5 N,6 N,D,"F = ma = 6 N.",Original demo sample,Original demo sample,easy,true

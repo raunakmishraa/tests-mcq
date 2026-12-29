@@ -1,0 +1,46 @@
+// Run against a freshly initialized disposable DEMO_MODE database, before integration fixtures.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const base=process.env.APP_ORIGIN||'http://127.0.0.1:3000';
+if(process.env.DEMO_MODE!=='true')throw Error('Disposable demo DB required');
+const browser=await chromium.launch({headless:true});
+const errors=[];
+try{
+ const page=await browser.newPage({viewport:{width:1440,height:1000}});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(base);
+ await page.getByRole('heading',{name:'Prepare with clarity. Aim higher.'}).waitFor();
+ await page.getByRole('link',{name:'Start practicing'}).click();
+ await page.getByLabel('Full name').fill('Browser Tester');
+ await page.getByLabel('Email address').fill('browser-'+Date.now()+'@example.test');
+ await page.getByLabel('Password',{exact:true}).fill('browser-test-password');
+ await page.getByRole('button',{name:'Create account'}).click();
+ await page.getByRole('heading',{name:/Hello, Browser/}).waitFor();
+ await page.getByRole('link',{name:'Start practice',exact:true}).click();
+ await page.getByLabel('Question count').selectOption('2');
+ await page.getByRole('button',{name:'Start practice'}).click();
+ await page.locator('fieldset').waitFor();
+ await page.locator('fieldset label').first().click();
+ await page.getByText('Saved',{exact:true}).waitFor();
+ await page.setViewportSize({width:360,height:800});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+ page.on('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Submit test'}).click();
+ await page.getByRole('heading',{name:'Your results'}).waitFor();
+ const admin=await browser.newPage({viewport:{width:1440,height:1000}});
+ admin.on('pageerror',e=>errors.push(e.message));
+ await admin.goto(base+'/sign-in');
+ await admin.getByLabel('Email address').fill(process.env.ADMIN_EMAIL);
+ await admin.getByLabel('Password',{exact:true}).fill(process.env.ADMIN_PASSWORD);
+ await admin.getByRole('button',{name:'Sign in',exact:true}).click();
+ await admin.getByRole('heading',{name:'Content operations'}).waitFor();
+ await admin.getByRole('link',{name:'Question bank',exact:true}).first().click();
+ await admin.getByRole('heading',{name:'Question bank'}).waitFor();
+ await admin.getByRole('link',{name:'Bulk import'}).click();
+ await admin.getByRole('heading',{name:'Bulk content import'}).waitFor();
+ await admin.locator('textarea').fill('topic,stem,A,B,C,D,correct,explanation,source,license,difficulty,demo\nmechanics,Browser test draft question,1,2,3,4,A,Test rationale,Original demo,Original demo,easy,true');
+ await admin.getByRole('button',{name:'Validate & preview'}).click();
+ await admin.getByRole('heading',{name:'1 valid rows'}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('Browser smoke passed: landing, registration, dashboard, practice, save, 360px layout, results, staff login, question bank, import preview.');
+}finally{await browser.close();}

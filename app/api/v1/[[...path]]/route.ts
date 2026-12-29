@@ -1,0 +1,100 @@
+import {NextRequest,NextResponse} from 'next/server';
+import {z,ZodError} from 'zod';
+import {db,tx} from '../../../../lib/db';
+import {hashPassword,hashToken,verifyPassword,token} from '../../../../lib/security';
+import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
+import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
+import type {PoolClient} from 'pg';
+export const runtime='nodejs';
+export const dynamic='force-dynamic';
+const demo=()=>process.env.DEMO_MODE==='true';
+const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
+class Fault extends Error{constructor(public status:number,message:string){super(message)}}
+function fail(status:number,message:string):never{throw new Fault(status,message)}
+const uuid=z.string().uuid();
+type User={id:string;email:string;name:string;role:string;goal:string|null};
+async function user(req:NextRequest):Promise<User>{const s=req.cookies.get('mcq_session')?.value;if(!s)fail(401,'Sign in to continue');const {rows}=await db().query('SELECT u.id,u.email,u.name,u.role,u.goal FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled',[hashToken(s)]);if(!rows[0])fail(401,'Session expired');return rows[0];}
+function role(u:User,allowed:string[]){if(!allowed.includes(u.role))fail(403,'Not permitted')}
+async function body(req:NextRequest){const t=await req.text();if(t.length>1_100_000)fail(413,'Request too large');try{return JSON.parse(t)}catch{fail(400,'Invalid JSON')}}
+async function session(u:User,req:NextRequest){const s=token();await tx(async c=>{const old=req.cookies.get('mcq_session')?.value;if(old)await c.query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);await c.query("INSERT INTO sessions VALUES($1,$2,now()+interval '7 days')",[hashToken(s),u.id]);});const r=json({user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal}});r.cookies.set('mcq_session',s,{httpOnly:true,secure:req.nextUrl.protocol==='https:'||process.env.COOKIE_SECURE==='true',sameSite:'lax',path:'/',maxAge:604800});return r}
+async function limit(key:string){const {rows}=await db().query("INSERT INTO auth_limits VALUES($1,1,now()) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE auth_limits.attempts+1 END,window_start=CASE WHEN auth_limits.window_start<now()-interval '15 minutes' THEN now() ELSE auth_limits.window_start END RETURNING attempts",[hashToken(key)]);if(rows[0].attempts>10)fail(429,'Too many attempts. Try again later.')}
+async function own(c:PoolClient,id:string,u:string){const {rows}=await c.query('SELECT * FROM attempts WHERE id=$1 AND user_id=$2 FOR UPDATE',[uuid.parse(id),u]);if(!rows[0])fail(404,'Attempt not found');return rows[0]}
+async function finalize(c:PoolClient,a:any){if(a.result)return a.result;const out=grade(a.items,a.answers,a.rule);await c.query('UPDATE attempts SET result=$1,submitted_at=now() WHERE id=$2',[JSON.stringify(out),a.id]);a.result=out;a.submitted_at=new Date();return out;}
+const allowedDemo=()=>demo();
+async function entitlement(c:PoolClient,u:string){return (await c.query('SELECT 1 FROM entitlements WHERE user_id=$1 AND starts_at<=now() AND ends_at>now() AND NOT revoked LIMIT 1',[u])).rowCount!==0}
+async function insertQuestion(c:PoolClient,q:QuestionInput,u:User){if(q.demo&&!demo())fail(400,'Demo imports disabled');const r=await c.query('INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id',[blueprint.id,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,u.id,hashToken(q.stem.trim().toLowerCase())]);await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_created',$2)",[u.id,r.rows[0].id]);return r.rows[0].id;}
+async function dispatch(req:NextRequest,p:string[]){
+ const path=p.join('/'),method=req.method;
+ if(method!=='GET'){const origin=req.headers.get('origin');const expected=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==expected)fail(403,'Origin mismatch');}
+ if(path==='health')return json({status:'ok',demo:demo()});
+ if(path==='auth/signup'||path==='auth/login'){
+  if(method!=='POST')fail(405,'Method not allowed');
+  const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional()}).parse(await body(req));
+  await limit('account:'+b.email);
+  if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal',[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
+  const r=await db().query('SELECT * FROM users WHERE email=$1 AND NOT disabled',[b.email]);if(!r.rows[0]||!verifyPassword(b.password,r.rows[0].password_hash))fail(401,'Invalid email or password');return session(r.rows[0],req);
+ }
+ const u=await user(req);
+ if(path==='auth/logout'&&method==='POST'){await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(req.cookies.get('mcq_session')!.value)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
+ if(path==='me'&&method==='GET')return json({user:u,demo:demo(),premium:await tx(c=>entitlement(c,u.id))});
+ if(path==='me'&&method==='PATCH'){const b=z.object({name:z.string().trim().min(2).max(80),goal:z.enum(['MBBS','BDS','BSc Nursing','BSc Midwifery','BASLP','B Perfusion Technology'])}).parse(await body(req));await db().query('UPDATE users SET name=$1,goal=$2 WHERE id=$3',[b.name,b.goal,u.id]);return json({ok:true})}
+ if(path==='catalog'&&method==='GET'){const {rows}=await db().query("SELECT topic,count(*)::int AS count,count(*) FILTER(WHERE NOT demo)::int AS real FROM questions WHERE status='published' AND blueprint_id=$1 AND (NOT demo OR $2) GROUP BY topic",[blueprint.id,allowedDemo()]);return json({blueprint,counts:rows,demo:demo()});}
+ if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT id,mode,started_at,expires_at,submitted_at,result,jsonb_array_length(items) AS count FROM attempts WHERE user_id=$1 ORDER BY started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
+ if(path==='attempts'&&method==='POST'){
+  const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),requestKey:uuid}).parse(await body(req));
+  return tx(async c=>{
+   await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
+   const prev=await c.query('SELECT id FROM attempts WHERE user_id=$1 AND request_key=$2',[u.id,b.requestKey]);if(prev.rows[0])return json({id:prev.rows[0].id});
+   const premium=await entitlement(c,u.id);
+   if(b.mode==='mock'&&!premium)fail(403,'Full mocks require an active entitlement');
+   if(b.mode==='sample'&&!demo())fail(403,'Demo sample disabled');
+   const config=(await c.query('SELECT config FROM blueprints WHERE id=$1',[blueprint.id])).rows[0]?.config;if(!config)fail(503,'Initialize database first');
+   const topicMap=topics;
+   const {rows}=await c.query("SELECT id,topic,stem,options,correct,explanation,source,demo FROM questions WHERE blueprint_id=$1 AND status='published' AND (NOT demo OR $2) ORDER BY random()",[blueprint.id,demo()&&b.mode!=='mock']);
+   let bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
+   if(b.mode==='sample')bank=bank.filter(q=>q.demo);
+   if(b.topic)bank=bank.filter(q=>q.topic===b.topic);
+   if(b.subject)bank=bank.filter(q=>q.subject===b.subject);
+   let items:Item[];
+   if(b.mode==='mock'){const weights=config.subjects.flatMap((s:any)=>s.topics.map(([id,_name,weight]:[string,string,number])=>({id,weight})));try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
+   else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
+   const seconds=b.mode==='mock'?config.durationSeconds:b.mode==='sample'?600:null;
+   const rule:Rule={correct:config.correct,incorrect:config.incorrect,unanswered:config.unanswered};
+   const r=await c.query("INSERT INTO attempts(user_id,blueprint_id,mode,request_key,expires_at,items,rule) VALUES($1,$2,$3,$4,CASE WHEN $5::int IS NULL THEN NULL ELSE now()+make_interval(secs=>$5::int) END,$6,$7) RETURNING id",[u.id,blueprint.id,b.mode,b.requestKey,seconds,JSON.stringify(items),JSON.stringify(rule)]);
+   return json({id:r.rows[0].id},201);
+  });
+ }
+ if(p[0]==='attempts'&&p[1])return tx(async c=>{
+  const a=await own(c,p[1],u.id);
+  if(!a.submitted_at&&expired(a.expires_at?new Date(a.expires_at).toISOString():null))await finalize(c,a);
+  if(method==='GET'&&p.length===2)return json({id:a.id,mode:a.mode,expiresAt:a.expires_at,serverNow:new Date().toISOString(),submitted:!!a.submitted_at,items:publicItems(a.items),answers:a.answers});
+  if(method==='PUT'&&p[2]==='answers'&&p[3]){
+   if(a.submitted_at)fail(409,'Attempt finalized');if(!a.items.some((i:Item)=>i.id===p[3]))fail(404,'Question not found');
+   const b=z.object({selected:z.number().int().min(0).max(3).nullable(),flagged:z.boolean(),version:z.number().int().min(0)}).parse(await body(req));const last:Answer|undefined=a.answers[p[3]];if((last?.version??0)!==b.version)fail(409,'Answer changed in another tab; refresh');
+   const answer={...b,version:b.version+1};a.answers[p[3]]=answer;await c.query('UPDATE attempts SET answers=$1 WHERE id=$2',[JSON.stringify(a.answers),a.id]);return json({answer});
+  }
+  if(method==='POST'&&p[2]==='submit')return json({result:await finalize(c,a)});
+  if(method==='GET'&&p[2]==='results'){if(!a.submitted_at)fail(409,'Submit first');return json({result:a.result,items:a.items,answers:a.answers,mode:a.mode});}
+  fail(404,'Unknown attempt operation');
+ });
+ if(path==='bookmarks'&&method==='GET'){const {rows}=await db().query("SELECT q.id,q.stem,q.topic FROM bookmarks b JOIN questions q ON q.id=b.question_id WHERE b.user_id=$1 AND q.status='published' AND (NOT q.demo OR $2)",[u.id,demo()]);return json({bookmarks:rows})}
+ if(p[0]==='bookmarks'&&p[1]&&['POST','DELETE'].includes(method)){const id=uuid.parse(p[1]);if(method==='POST')await db().query("INSERT INTO bookmarks(user_id,question_id) SELECT $1,id FROM questions WHERE id=$2 AND status='published' AND (NOT demo OR $3) ON CONFLICT DO NOTHING",[u.id,id,demo()]);else await db().query('DELETE FROM bookmarks WHERE user_id=$1 AND question_id=$2',[u.id,id]);return json({ok:true})}
+ if(path==='mistakes'&&method==='GET'){const {rows}=await db().query("SELECT items,answers FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL ORDER BY submitted_at DESC LIMIT 100",[u.id]);const seen=new Set<string>();const mistakes=[];for(const a of rows)for(const i of a.items as Item[]){if(seen.has(i.id))continue;seen.add(i.id);const selected=a.answers[i.id]?.selected;if(selected!=null&&selected!==i.correct)mistakes.push({id:i.id,stem:i.stem,topic:i.topic,options:i.options,correct:i.correct,explanation:i.explanation,selected});}return json({mistakes})}
+ if(path==='reports'&&method==='POST'){const b=z.object({questionId:uuid,reason:z.string().trim().min(5).max(1000)}).parse(await body(req));await db().query("INSERT INTO reports(user_id,question_id,reason) SELECT $1,id,$3 FROM questions WHERE id=$2 AND (NOT demo OR $4) AND (status='published' OR EXISTS(SELECT 1 FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL AND items @> $5::jsonb))",[u.id,b.questionId,b.reason,demo(),JSON.stringify([{id:b.questionId}])]);return json({ok:true})}
+ if(p[0]==='admin'){
+  role(u,['admin','editor','reviewer']);
+  if(path==='admin/questions'&&method==='GET'){const {rows}=await db().query('SELECT id,topic,stem,options,correct,explanation,source,license,difficulty,demo,status,author_id,reviewer_id FROM questions ORDER BY created_at DESC LIMIT 500');return json({questions:rows})}
+  if(path==='admin/questions'&&method==='POST'){role(u,['admin','editor']);const q=questionSchema.parse(await body(req));return tx(async c=>json({id:await insertQuestion(c,q,u)},201));}
+  if(path==='admin/import'&&method==='POST'){role(u,['admin','editor']);const b=z.object({csv:z.string().max(1_000_000),preview:z.boolean().default(true)}).parse(await body(req));let rows:QuestionInput[];try{rows=parseImport(b.csv)}catch(e){fail(400,(e as Error).message)}if(b.preview)return json({count:rows.length,preview:rows.slice(0,5)});return tx(async c=>{for(const q of rows)await insertQuestion(c,q,u);return json({count:rows.length},201)});}
+  if(p[1]==='questions'&&p[2]&&method==='PATCH'){role(u,['admin','editor']);const id=uuid.parse(p[2]);const q=questionSchema.parse(await body(req));if(q.demo&&!demo())fail(400,'Demo content disabled');return tx(async c=>{const r=await c.query("UPDATE questions SET topic=$1,stem=$2,options=$3,correct=$4,explanation=$5,source=$6,license=$7,difficulty=$8,demo=$9,fingerprint=$10 WHERE id=$11 AND status='draft' AND (author_id=$12 OR $13='admin') RETURNING id",[q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,hashToken(q.stem.trim().toLowerCase()),id,u.id,u.role]);if(!r.rowCount)fail(409,'Only owned drafts may be edited');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_updated',$2)",[u.id,id]);return json({ok:true})});}
+  if(p[1]==='questions'&&p[2]&&p[3]==='transition'&&method==='POST'){
+   const id=uuid.parse(p[2]);const b=z.object({action:z.enum(['review','approve','reject','publish','retire'])}).parse(await body(req));
+   return tx(async c=>{const q=(await c.query('SELECT * FROM questions WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!q)fail(404,'Question not found');const transitions={review:['draft','in_review',['admin','editor']],approve:['in_review','approved',['admin','reviewer']],reject:['in_review','draft',['admin','reviewer']],publish:['approved','published',['admin']],retire:['published','retired',['admin']]} as const;const [from,to,roles]=transitions[b.action];role(u,[...roles]);if(q.status!==from)fail(409,'Invalid editorial transition');if(b.action==='review'&&q.author_id!==u.id&&u.role!=='admin')fail(403,'Only author can submit');if(['approve','reject'].includes(b.action)&&q.author_id===u.id)fail(403,'Independent reviewer required');if(b.action==='publish'&&!q.reviewer_id)fail(409,'Independent review required');await c.query('UPDATE questions SET status=$1,reviewer_id=CASE WHEN $1=\'approved\' THEN $2::uuid ELSE reviewer_id END WHERE id=$3',[to,u.id,id]);await c.query('INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,$2,$3)',[u.id,b.action,id]);return json({ok:true})});
+  }
+  if(path==='admin/overview'&&method==='GET'){const counts=(await db().query('SELECT status,count(*)::int AS count FROM questions GROUP BY status')).rows;const reports=(await db().query('SELECT id,question_id,reason,status FROM reports ORDER BY created_at DESC LIMIT 100')).rows;return json({counts,reports})}
+  if(path==='admin/entitlements'&&method==='POST'){role(u,['admin']);const b=z.object({email:z.string().email().transform(s=>s.toLowerCase()),days:z.number().int().min(1).max(365)}).parse(await body(req));return tx(async c=>{const r=await c.query("INSERT INTO entitlements(user_id,ends_at) SELECT id,now()+make_interval(days=>$2::int) FROM users WHERE email=$1 RETURNING id",[b.email,b.days]);if(!r.rowCount)fail(404,'User not found');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'manual_entitlement',$2)",[u.id,r.rows[0].id]);return json({ok:true})})}
+ }
+ fail(404,'Route not found');
+}
+async function handle(req:NextRequest,{params}:{params:Promise<{path?:string[]}>}){try{return await dispatch(req,(await params).path??[])}catch(e){if(e instanceof Fault)return json({error:e.message},e.status);if(e instanceof ZodError)return json({error:e.issues.map(i=>i.path.join('.')+': '+i.message).join('; ')},400);if((e as {code?:string}).code==='23505')return json({error:'Duplicate record or question; import rolled back'},409);console.error('API failure',e instanceof Error?e.name:'unknown');return json({error:'Service unavailable. Check database configuration.'},503)}}
+export const GET=handle;export const POST=handle;export const PATCH=handle;export const PUT=handle;export const DELETE=handle;

@@ -1,8 +1,12 @@
 # Tests MCQ — CEE-first exam preparation platform
 
-**Status:** Product/design specification phase (no application code yet)  
+**Status:** Phase 1 development MVP (local preview; not production-ready)  
 **Owner:** Miyo Holdings (working brand: Tests MCQ; final consumer-facing name pending)  
 **Launch scope:** Nepal Medical Education Commission (MEC) bachelor-level CEE, **Group I first** (MBBS/BDS/BSc Nursing/BSc Midwifery/BASLP/B Perfusion Technology). Other MEC groups are prepared as extensible exam profiles but require validated separate question banks before release.
+
+## Run locally
+
+See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for Node 24+, PostgreSQL, development staff accounts, sample data, content import, tests and outstanding launch requirements. No live payment gateway or deployment is included.
 
 ## Design-first planning pack
 1. [Product requirements](docs/01-product-requirements.md)
@@ -27,3 +31,4 @@ Practice realistic CEE questions with chapterwise drills, configurable exam-styl
 
 ## Definition of Phase 0 complete
 All eight documents reviewed, external choices recorded, data/privacy policy approved, CEE content sample validated by subject expert, API and database design accepted, and first sprint scoped. Until then **no development code** should be treated as production ready.
+
