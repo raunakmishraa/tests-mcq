@@ -1,7 +1,7 @@
 # Landing page redesign — December 2026
 
 ## Purpose
-Give a prospective CEE student something useful to do on the first visit and a reason to return without requiring a login or payment. The working brand remains Tests MCQ by Miyo Holdings.
+Give a prospective CEE student something useful to do on the first visit and a reason to return without requiring a login or payment. The working brand remains Tests MCQ, an independent project.
 
 ## Design and copy
 Applied the supplied landing-page design guide and reviewed the interface copy against the supplied Unslop skill's factual-preservation and direct-language guidance. This is a redesign, not merely a prose rewrite.

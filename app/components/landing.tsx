@@ -23,13 +23,13 @@ export const questions = [
   ['Can I practice on my phone?', 'Yes. You can answer questions, mark them for review, and view your results in a mobile browser. An internet connection is required.'],
   ['Will my daily practice history follow me to another device?', 'The public daily question history stays in this browser. Signed in practice attempts are saved to your account separately.'],
   ['Can I buy a premium subscription now?', 'Not yet. The free preview is available for testing, but payment and paid subscriptions are not open.'],
-  ['Is this the official MEC website?', 'No. Tests MCQ is an independent Miyo Holdings project. Check MEC notices for official examination information.'],
+  ['Is this the official MEC website?', 'No. Tests MCQ is an independent CEE preparation platform. Check MEC notices for official examination information.'],
 ] as const;
 
 function Wordmark() {
   return <Link href="/" className="lp-wordmark" aria-label="Tests MCQ home">
     <span className="lp-logo"><Target size={26} weight="bold" aria-hidden="true"/></span>
-    <span><b>tests<span>mcq</span></b><small>by Miyo Holdings</small></span>
+    <span><b>tests<span>mcq</span></b></span>
   </Link>;
 }
 

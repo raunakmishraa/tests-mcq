@@ -1,6 +1,6 @@
 # Phase 1 implementation and local setup
 
-**Status:** Development MVP; not production-ready or deployed. Working brand: Tests MCQ by Miyo Holdings.
+**Status:** Development MVP; not production-ready or deployed. Working brand: Tests MCQ (independent project).
 
 ## Decisions
 - Next.js 15 App Router, React 19, TypeScript, custom responsive CSS, Lucide icons, PostgreSQL (direct parameterized pg SQL; intentionally no ORM, to make transaction/row-lock behavior explicit), Zod, CSV Parse, Vitest. CSS tokens implement the documented navy/teal palette. No hosting commitment.
