@@ -7,6 +7,7 @@
 ## Run locally
 
 See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for Node 24+, PostgreSQL, development staff accounts, sample data, content import, tests and outstanding launch requirements. No live payment gateway or deployment is included.
+See [Landing page redesign and verification](docs/10-landing-redesign.md) for the marketing interface and daily demo challenge.
 
 ## Design-first planning pack
 1. [Product requirements](docs/01-product-requirements.md)

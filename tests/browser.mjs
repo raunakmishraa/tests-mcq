@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
- await page.getByRole('heading',{name:'Prepare with clarity. Aim higher.'}).waitFor();
+ await page.getByRole('heading',{name:'Prepare for CEE with a question every day.'}).waitFor();
  await page.getByRole('link',{name:'Start practicing'}).click();
  await page.getByLabel('Full name').fill('Browser Tester');
  await page.getByLabel('Email address').fill('browser-'+Date.now()+'@example.test');

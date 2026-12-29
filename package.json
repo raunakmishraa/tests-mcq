@@ -10,9 +10,12 @@
     "test": "vitest run",
     "db:setup": "node --env-file=.env.local scripts/setup.mjs",
     "test:integration": "node --env-file=.env.local tests/integration.mjs",
-    "test:browser": "node --env-file=.env.local tests/browser.mjs"
+    "test:browser": "node --env-file=.env.local tests/browser.mjs",
+    "test:landing": "node tests/landing.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@phosphor-icons/react": "^2.1.10",
     "csv-parse": "6.1.0",
     "lucide-react": "0.468.0",
     "next": "15.5.31",

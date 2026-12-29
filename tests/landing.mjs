@@ -1,0 +1,42 @@
+// Landing is public. No database required. Start the production or dev server before running.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const base=process.env.APP_ORIGIN||'http://localhost:3000';
+const browser=await chromium.launch({headless:true});
+try {
+  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base);
+  await page.getByRole('heading',{name:'Prepare for CEE with a question every day.'}).waitFor();
+  const question=page.getByRole('article',{name:'Daily question'});
+  await question.getByRole('button',{name:/Option A:/}).click();
+  await question.getByText('Come back tomorrow for the next sample.').waitFor();
+  await question.getByText('1 day in a row').waitFor();
+  await page.reload();
+  await question.getByText('1 day in a row').waitFor();
+  await question.getByText('Come back tomorrow for the next sample.').waitFor();
+  await page.locator('#subjects summary').filter({hasText:'Physics'}).click();
+  await page.getByText('Mechanics',{exact:true}).last().waitFor();
+  await page.locator('#faq summary').first().click();
+  await page.getByText(/The first release focuses on MEC CEE Group I/).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+  await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('dialog',{name:'Navigation'}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog',{name:'Navigation'}).count(),0);
+  await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Subjects'}).click();
+  await page.waitForURL('**/#subjects');
+  assert.equal(await page.getByRole('dialog',{name:'Navigation'}).count(),0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.locator('.lp-tagline').scrollIntoViewIfNeeded();
+  assert.equal(await page.locator('.lp-reveal-word').first().evaluate(el=>getComputedStyle(el).opacity),'1');
+  await page.goto(base+'/missing-design-test');
+  await page.getByRole('heading',{name:'This page is missing.'}).waitFor();
+  await page.getByRole('link',{name:'Back to homepage'}).click();
+  await page.getByRole('heading',{name:'Prepare for CEE with a question every day.'}).waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('Landing checks passed: daily answer, persistence, subject/FAQ expansion, 390px layout, mobile menu, reduced motion, branded 404.');
+} finally {await browser.close();}
