@@ -1,0 +1,29 @@
+# Tests MCQ — CEE-first exam preparation platform
+
+**Status:** Product/design specification phase (no application code yet)  
+**Owner:** Miyo Holdings (working brand: Tests MCQ; final consumer-facing name pending)  
+**Launch scope:** Nepal Medical Education Commission (MEC) bachelor-level CEE, **Group I first** (MBBS/BDS/BSc Nursing/BSc Midwifery/BASLP/B Perfusion Technology). Other MEC groups are prepared as extensible exam profiles but require validated separate question banks before release.
+
+## Design-first planning pack
+1. [Product requirements](docs/01-product-requirements.md)
+2. [Technical requirements](docs/02-technical-requirements.md)
+3. [User/admin app flows](docs/03-app-flows.md)
+4. [System architecture and data model](docs/04-system-architecture.md)
+5. [UI/UX blueprint](docs/05-ui-ux-blueprint.md)
+6. [CEE blueprint and authoritative sources](docs/06-cee-content-and-exam-blueprint.md)
+7. [Security, privacy, QA and operations](docs/07-security-qa-operations.md)
+8. [Development milestones, backlog and decisions](docs/08-delivery-plan.md)
+
+## Initial product promise
+Practice realistic CEE questions with chapterwise drills, configurable exam-style timed mocks, explanations, score breakdown, mistake review and progress tracking. Free entry tier and manually configurable paid entitlement; reliable Nepali checkout once the selected payment provider is integrated.
+
+## Rules for implementation
+- **Never** hard-code MEC formats globally; exam blueprints are versioned and program-group-specific.
+- Freeze assessment question/answer snapshots at attempt start; grade only on the server.
+- First release is a responsive web app/PWA (no native app dependency).
+- A question requires editorial review and explicit provenance before publication.
+- Official syllabus reference is the MEC **2026 third-revised** bachelor-level CEE PDF; verify before changing exam rules.
+- This is an independent preparation product, not MEC's official site or a claim of endorsement.
+
+## Definition of Phase 0 complete
+All eight documents reviewed, external choices recorded, data/privacy policy approved, CEE content sample validated by subject expert, API and database design accepted, and first sprint scoped. Until then **no development code** should be treated as production ready.
