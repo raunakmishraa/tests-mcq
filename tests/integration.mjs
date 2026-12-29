@@ -23,6 +23,16 @@ try{
  const reviewer=(await request('auth/login','POST',{email:process.env.REVIEWER_EMAIL,password:process.env.REVIEWER_PASSWORD})).cookie;
  await request('me','PATCH',{name:'Test Student',goal:'MBBS'},s);
  await request('admin/questions','GET',undefined,s,403);
+ await request('admin/sheets','GET',undefined,s,403);
+ const initial=(await request('study','GET',undefined,s)).data;
+ assert.equal(initial.completed,0);assert.equal(initial.remaining,10);
+ await request('study/settings','PATCH',{dailyTarget:5,examDate:'2027-08-01'},s);
+ assert.equal((await request('study','GET',undefined,s)).data.settings.daily_target,5);
+ assert.equal((await request('study','GET',undefined,other)).data.settings.daily_target,10);
+ const source=(await request('admin/sheets','GET',undefined,admin)).data;assert.equal(source.configured,false);
+ const rls=await db.query("SELECT relrowsecurity FROM pg_class WHERE oid='public.questions'::regclass");assert.equal(rls.rows[0].relrowsecurity,true);
+ const denied=await db.query("SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated') AND has_table_privilege(rolname,'public.questions','SELECT')");assert.equal(denied.rows.length,0);
+
  await request('attempts','POST',{mode:'practice',count:1,requestKey:randomUUID()},s,403,'https://untrusted.example');
  const key=randomUUID();const a=(await request('attempts','POST',{mode:'practice',count:2,requestKey:key},s,201)).data.id;
  assert.equal((await request('attempts','POST',{mode:'practice',count:2,requestKey:key},s)).data.id,a);
@@ -37,6 +47,20 @@ try{
  const again=(await request('attempts/'+a+'/submit','POST',undefined,s)).data.result;assert.deepEqual(score,again);
  await request('attempts/'+a+'/answers/'+first,'PUT',{selected:0,flagged:false,version:1},s,409);
  const review=(await request('attempts/'+a+'/results','GET',undefined,s)).data;assert.equal(review.items.length,2);assert.ok('correct' in review.items[0]);assert.equal(score.unanswered,1);
+ const study=(await request('study','GET',undefined,s)).data;
+ assert.equal(study.completed,1);assert.equal(study.remaining,8);assert.equal(study.stats.reduce((n,t)=>n+t.correct+t.incorrect,0),1);
+ const rev=(await request('study/revision','GET',undefined,s)).data.items;
+ assert.equal(rev.length,1);assert.equal(rev[0].id,first);assert.ok(!('correct' in rev[0]));
+ assert.equal((await request('study/revision','GET',undefined,other)).data.items.length,0);
+ // Force due date in the disposable database to exercise a revision-only selection.
+ await db.query("UPDATE revision_items SET due_date=(now() AT TIME ZONE 'Asia/Kathmandu')::date WHERE question_id=$1",[first]);
+ const revisit=(await request('attempts','POST',{mode:'practice',revision:true,count:1,requestKey:randomUUID()},s,201)).data.id;
+ const revisionPlayer=(await request('attempts/'+revisit,'GET',undefined,s)).data;
+ assert.equal(revisionPlayer.items[0].id,first);assert.ok(!('correct' in revisionPlayer.items[0]));
+ await request('attempts/'+revisit+'/answers/'+first,'PUT',{selected:review.items[0].correct,flagged:false,version:0},s);
+ await request('attempts/'+revisit+'/submit','POST',undefined,s);
+ assert.ok((await request('study/revision','GET',undefined,s)).data.items[0].interval_days>=3);
+
  await request('bookmarks/'+first,'POST',undefined,s);assert.equal((await request('bookmarks','GET',undefined,s)).data.bookmarks.length,1);
  await request('attempts','POST',{mode:'practice',count:10,requestKey:randomUUID()},s,403);
  await request('attempts','POST',{mode:'mock',requestKey:randomUUID()},s,403);
@@ -62,6 +86,9 @@ try{
  for(const t of topics)for(let i=0;i<t.weight;i++){const stem=tag+' '+t.id+' '+i;await db.query("INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,status,fingerprint) VALUES('cee-group-i-2026-r3',$1,$2,$3,0,'Synthetic integration fixture','Test only','Test only','easy',false,'published',$2)",[t.id,stem,JSON.stringify(['A','B','C','D'])]);}
  const mock=(await request('attempts','POST',{mode:'mock',requestKey:randomUUID()},s,201)).data.id;
  const m=(await request('attempts/'+mock,'GET',undefined,s)).data;
+ const page1=(await request('admin/questions?status=published&page=1','GET',undefined,admin)).data;
+ const page2=(await request('admin/questions?status=published&page=2','GET',undefined,admin)).data;
+ assert.equal(page1.questions.length,50);assert.equal(page2.questions.length,50);assert.ok(page1.questions.every(q=>!page2.questions.some(x=>x.id===q.id)));
  assert.equal(m.items.length,200);assert.equal(new Set(m.items.map(i=>i.id)).size,200);for(const t of topics)assert.equal(m.items.filter(i=>i.topic===t.id).length,t.weight);
  assert.ok(Date.parse(m.expiresAt)-Date.parse(m.serverNow)>10790000);
  await request('attempts/'+mock+'/answers/'+m.items[0].id,'PUT',{selected:0,flagged:false,version:0},s);

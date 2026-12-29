@@ -1,0 +1,2 @@
+id,question,option_a,option_b,option_c,option_d,correct_option,topic,explanation,source,license,difficulty
+demo-001,A 2 kg object accelerates at 3 m/s². What is its net force?,1.5 N,5 N,6 N,9 N,C,mechanics,F = ma = 2 × 3 = 6 N,Original demo sample,Original demo sample,easy

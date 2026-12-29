@@ -1,4 +1,4 @@
-name: Phase 1 checks
+name: Phase 2 checks
 on:
   push:
   pull_request:
@@ -33,6 +33,7 @@ jobs:
           cat > .env.local <<'ENV'
           DATABASE_URL=postgresql://postgres:ci-only-password@127.0.0.1:5432/tests_mcq
           DEMO_MODE=true
+          AUTH_MODE=local-demo
           ADMIN_EMAIL=admin@example.test
           ADMIN_PASSWORD=temporary-admin-pass
           REVIEWER_EMAIL=reviewer@example.test
@@ -40,7 +41,8 @@ jobs:
           APP_ORIGIN=http://127.0.0.1:3000
           ENV
           npm run db:setup
-      - name: HTTP integration checks
+      - run: npx playwright install --with-deps chromium
+      - name: Browser and HTTP integration checks
         run: |
           npm run start -- --hostname 127.0.0.1 &
           trap 'kill $! 2>/dev/null || true' EXIT
@@ -48,4 +50,6 @@ jobs:
             if curl -fsS http://127.0.0.1:3000/api/v1/health; then break; fi
             sleep 1
           done
+          npm run test:landing
+          npm run test:browser
           npm run test:integration

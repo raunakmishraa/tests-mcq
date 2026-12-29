@@ -32,3 +32,37 @@ CREATE TABLE IF NOT EXISTS audit_events(id bigint GENERATED ALWAYS AS IDENTITY P
 CREATE TABLE IF NOT EXISTS plans(code text PRIMARY KEY, price_paisa int CHECK(price_paisa>=0), duration_days int CHECK(duration_days>0), active boolean DEFAULT false);
 CREATE TABLE IF NOT EXISTS orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid REFERENCES users(id),plan_code text REFERENCES plans(code),amount_paisa int NOT NULL CHECK(amount_paisa>=0),currency text NOT NULL DEFAULT 'NPR',status text NOT NULL DEFAULT 'pending',provider_ref text UNIQUE,created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS payment_events(provider text,event_id text,order_id uuid REFERENCES orders(id),received_at timestamptz DEFAULT now(),PRIMARY KEY(provider,event_id));
+
+-- Phase 2: Supabase identity link (local demo legacy passwords remain isolated).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_user_id uuid UNIQUE;
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS study_settings (
+ user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+ daily_target integer NOT NULL DEFAULT 10 CHECK(daily_target BETWEEN 1 AND 40),
+ exam_date date
+);
+CREATE TABLE IF NOT EXISTS revision_items (
+ user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ question_id uuid NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+ due_date date NOT NULL, interval_days int NOT NULL DEFAULT 0 CHECK(interval_days BETWEEN 0 AND 30),
+ last_attempt_id uuid NOT NULL REFERENCES attempts(id), updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(user_id,question_id)
+);
+CREATE INDEX IF NOT EXISTS revision_due_idx ON revision_items(user_id,due_date);
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS sheet_source_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS sheet_source_unique ON questions(sheet_source_key) WHERE sheet_source_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS sheet_imports (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL REFERENCES users(id),
+ range_name text NOT NULL, imported int NOT NULL, skipped int NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS attempts_submitted_idx ON attempts(user_id,submitted_at DESC) WHERE submitted_at IS NOT NULL;
+-- All data travels through the authenticated server API, never directly through PostgREST.
+-- Do not grant anon/authenticated policies: attempts and question rows contain answer keys.
+DO $$ DECLARE t text; r text; BEGIN
+ FOREACH t IN ARRAY ARRAY['users','sessions','auth_limits','blueprints','questions','attempts','bookmarks','entitlements','reports','audit_events','plans','orders','payment_events','study_settings','revision_items','sheet_imports'] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I',t,r); END IF;
+  END LOOP;
+ END LOOP;
+END $$;

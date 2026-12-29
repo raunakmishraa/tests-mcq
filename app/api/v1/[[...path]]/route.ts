@@ -4,44 +4,70 @@ import {db,tx} from '../../../../lib/db';
 import {hashPassword,hashToken,verifyPassword,token} from '../../../../lib/security';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
+import {authClient,linkedProfile,localDemoAuth} from '../../../../lib/supabase-auth';
+import {scheduleRevision,studyOverview} from '../../../../lib/study-db';
+import {PENDING_EXPLANATION,readSheet,sheetSettings} from '../../../../lib/sheets';
 import type {PoolClient} from 'pg';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const demo=()=>process.env.DEMO_MODE==='true';
-const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}});
+const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 class Fault extends Error{constructor(public status:number,message:string){super(message)}}
 function fail(status:number,message:string):never{throw new Fault(status,message)}
 const uuid=z.string().uuid();
 type User={id:string;email:string;name:string;role:string;goal:string|null};
-async function user(req:NextRequest):Promise<User>{const s=req.cookies.get('mcq_session')?.value;if(!s)fail(401,'Sign in to continue');const {rows}=await db().query('SELECT u.id,u.email,u.name,u.role,u.goal FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled',[hashToken(s)]);if(!rows[0])fail(401,'Session expired');return rows[0];}
+async function user(req:NextRequest):Promise<User>{if(!localDemoAuth()){const auth=await authClient();const {data,error}=await auth.auth.getUser();if(error||!data.user)fail(401,'Sign in to continue');if(!data.user.email_confirmed_at||data.user.is_anonymous)fail(403,'Confirm your email to continue');const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return profile;}const s=req.cookies.get('mcq_session')?.value;if(!s)fail(401,'Sign in to continue');const {rows}=await db().query('SELECT u.id,u.email,u.name,u.role,u.goal FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled',[hashToken(s)]);if(!rows[0])fail(401,'Session expired');return rows[0];}
 function role(u:User,allowed:string[]){if(!allowed.includes(u.role))fail(403,'Not permitted')}
 async function body(req:NextRequest){const t=await req.text();if(t.length>1_100_000)fail(413,'Request too large');try{return JSON.parse(t)}catch{fail(400,'Invalid JSON')}}
 async function session(u:User,req:NextRequest){const s=token();await tx(async c=>{const old=req.cookies.get('mcq_session')?.value;if(old)await c.query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);await c.query("INSERT INTO sessions VALUES($1,$2,now()+interval '7 days')",[hashToken(s),u.id]);});const r=json({user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal}});r.cookies.set('mcq_session',s,{httpOnly:true,secure:req.nextUrl.protocol==='https:'||process.env.COOKIE_SECURE==='true',sameSite:'lax',path:'/',maxAge:604800});return r}
 async function limit(key:string){const {rows}=await db().query("INSERT INTO auth_limits VALUES($1,1,now()) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN auth_limits.window_start<now()-interval '15 minutes' THEN 1 ELSE auth_limits.attempts+1 END,window_start=CASE WHEN auth_limits.window_start<now()-interval '15 minutes' THEN now() ELSE auth_limits.window_start END RETURNING attempts",[hashToken(key)]);if(rows[0].attempts>10)fail(429,'Too many attempts. Try again later.')}
 async function own(c:PoolClient,id:string,u:string){const {rows}=await c.query('SELECT * FROM attempts WHERE id=$1 AND user_id=$2 FOR UPDATE',[uuid.parse(id),u]);if(!rows[0])fail(404,'Attempt not found');return rows[0]}
-async function finalize(c:PoolClient,a:any){if(a.result)return a.result;const out=grade(a.items,a.answers,a.rule);await c.query('UPDATE attempts SET result=$1,submitted_at=now() WHERE id=$2',[JSON.stringify(out),a.id]);a.result=out;a.submitted_at=new Date();return out;}
+async function finalize(c:PoolClient,a:any){if(a.result)return a.result;await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[a.user_id]);const out=grade(a.items,a.answers,a.rule);await c.query('UPDATE attempts SET result=$1,submitted_at=now() WHERE id=$2',[JSON.stringify(out),a.id]);await scheduleRevision(c,a);a.result=out;a.submitted_at=new Date();return out;}
 const allowedDemo=()=>demo();
 async function entitlement(c:PoolClient,u:string){return (await c.query('SELECT 1 FROM entitlements WHERE user_id=$1 AND starts_at<=now() AND ends_at>now() AND NOT revoked LIMIT 1',[u])).rowCount!==0}
 async function insertQuestion(c:PoolClient,q:QuestionInput,u:User){if(q.demo&&!demo())fail(400,'Demo imports disabled');const r=await c.query('INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id',[blueprint.id,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,u.id,hashToken(q.stem.trim().toLowerCase())]);await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_created',$2)",[u.id,r.rows[0].id]);return r.rows[0].id;}
 async function dispatch(req:NextRequest,p:string[]){
  const path=p.join('/'),method=req.method;
  if(method!=='GET'){const origin=req.headers.get('origin');const expected=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==expected)fail(403,'Origin mismatch');}
- if(path==='health')return json({status:'ok',demo:demo()});
+ if(path==='health')return json({status:'ok',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase'});
  if(path==='auth/signup'||path==='auth/login'){
   if(method!=='POST')fail(405,'Method not allowed');
   const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional()}).parse(await body(req));
   await limit('account:'+b.email);
+  if(!localDemoAuth()){
+    const client=await authClient();
+    if(path==='auth/signup'){
+      if(!b.name)fail(400,'Name required');
+      const {data,error}=await client.auth.signUp({email:b.email,password:b.password,options:{data:{name:b.name},emailRedirectTo:(process.env.APP_ORIGIN||req.nextUrl.origin)+'/auth/callback'}});
+      if(error)fail(400,'Registration failed. Try again or sign in.');
+      if(!data.session||!data.user?.email_confirmed_at)return json({confirmationRequired:true});
+      const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return json({user:profile});
+    }
+    const {data,error}=await client.auth.signInWithPassword({email:b.email,password:b.password});
+    if(error||!data.user||!data.user.email_confirmed_at)fail(401,'Invalid credentials or email not confirmed');
+    const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return json({user:profile});
+  }
+
   if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal',[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
   const r=await db().query('SELECT * FROM users WHERE email=$1 AND NOT disabled',[b.email]);if(!r.rows[0]||!verifyPassword(b.password,r.rows[0].password_hash))fail(401,'Invalid email or password');return session(r.rows[0],req);
  }
  const u=await user(req);
- if(path==='auth/logout'&&method==='POST'){await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(req.cookies.get('mcq_session')!.value)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
+ if(path==='auth/logout'&&method==='POST'){if(!localDemoAuth()){const client=await authClient();const {error}=await client.auth.signOut({scope:'local'});if(error)fail(503,'Unable to sign out');return json({ok:true})}await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(req.cookies.get('mcq_session')!.value)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
  if(path==='me'&&method==='GET')return json({user:u,demo:demo(),premium:await tx(c=>entitlement(c,u.id))});
  if(path==='me'&&method==='PATCH'){const b=z.object({name:z.string().trim().min(2).max(80),goal:z.enum(['MBBS','BDS','BSc Nursing','BSc Midwifery','BASLP','B Perfusion Technology'])}).parse(await body(req));await db().query('UPDATE users SET name=$1,goal=$2 WHERE id=$3',[b.name,b.goal,u.id]);return json({ok:true})}
+ if(path==='study'&&method==='GET')return tx(async c=>json(await studyOverview(c,u.id,demo(),await entitlement(c,u.id))));
+ if(path==='study/settings'&&method==='PATCH'){
+  const b=z.object({dailyTarget:z.number().int().min(1).max(40),examDate:z.string().date().nullable()}).parse(await body(req));
+  await db().query('INSERT INTO study_settings(user_id,daily_target,exam_date) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET daily_target=excluded.daily_target,exam_date=excluded.exam_date',[u.id,b.dailyTarget,b.examDate]);return json({ok:true});
+ }
+ if(path==='study/revision'&&method==='GET'){
+  const {rows}=await db().query(`SELECT q.id,q.topic,q.stem,r.due_date::text,r.interval_days FROM revision_items r JOIN questions q ON q.id=r.question_id WHERE r.user_id=$1 AND q.status='published' AND q.blueprint_id=$2 AND (NOT q.demo OR $3) ORDER BY r.due_date,q.id LIMIT 200`,[u.id,blueprint.id,demo()]);
+  return json({items:rows});
+ }
  if(path==='catalog'&&method==='GET'){const {rows}=await db().query("SELECT topic,count(*)::int AS count,count(*) FILTER(WHERE NOT demo)::int AS real FROM questions WHERE status='published' AND blueprint_id=$1 AND (NOT demo OR $2) GROUP BY topic",[blueprint.id,allowedDemo()]);return json({blueprint,counts:rows,demo:demo()});}
  if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT id,mode,started_at,expires_at,submitted_at,result,jsonb_array_length(items) AS count FROM attempts WHERE user_id=$1 ORDER BY started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
  if(path==='attempts'&&method==='POST'){
-  const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),requestKey:uuid}).parse(await body(req));
+  const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),revision:z.boolean().default(false),requestKey:uuid}).parse(await body(req));
   return tx(async c=>{
    await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
    const prev=await c.query('SELECT id FROM attempts WHERE user_id=$1 AND request_key=$2',[u.id,b.requestKey]);if(prev.rows[0])return json({id:prev.rows[0].id});
@@ -49,14 +75,19 @@ async function dispatch(req:NextRequest,p:string[]){
    if(b.mode==='mock'&&!premium)fail(403,'Full mocks require an active entitlement');
    if(b.mode==='sample'&&!demo())fail(403,'Demo sample disabled');
    const config=(await c.query('SELECT config FROM blueprints WHERE id=$1',[blueprint.id])).rows[0]?.config;if(!config)fail(503,'Initialize database first');
+   if(b.revision&&b.mode!=='practice')fail(400,'Revision must be practice');
    const topicMap=topics;
-   const {rows}=await c.query("SELECT id,topic,stem,options,correct,explanation,source,demo FROM questions WHERE blueprint_id=$1 AND status='published' AND (NOT demo OR $2) ORDER BY random()",[blueprint.id,demo()&&b.mode!=='mock']);
-   let bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
-   if(b.mode==='sample')bank=bank.filter(q=>q.demo);
-   if(b.topic)bank=bank.filter(q=>q.topic===b.topic);
-   if(b.subject)bank=bank.filter(q=>q.subject===b.subject);
+   if(b.topic&&!topics.some(t=>t.id===b.topic))fail(400,'Unknown topic');
+   if(b.subject&&!blueprint.subjects.some(s=>s.id===b.subject))fail(400,'Unknown subject');
+   const weights=config.subjects.flatMap((s:any)=>s.topics.map(([id,_name,weight]:[string,string,number])=>({id,weight})));
+   const selectedTopics=topics.filter(t=>(!b.topic||t.id===b.topic)&&(!b.subject||t.subject===b.subject)).map(t=>t.id);
+   const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo';
+   const {rows}=b.mode==='mock'
+    ?await c.query(`SELECT item.* FROM jsonb_to_recordset($2::jsonb) w(id text,weight int) CROSS JOIN LATERAL (SELECT ${selectColumns} FROM questions q WHERE q.blueprint_id=$1 AND q.topic=w.id AND q.status='published' AND NOT q.demo ORDER BY random() LIMIT w.weight) item`,[blueprint.id,JSON.stringify(weights)])
+    :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[blueprint.id,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count]);
+   const bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
    let items:Item[];
-   if(b.mode==='mock'){const weights=config.subjects.flatMap((s:any)=>s.topics.map(([id,_name,weight]:[string,string,number])=>({id,weight})));try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
+   if(b.mode==='mock'){try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
    else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
    const seconds=b.mode==='mock'?config.durationSeconds:b.mode==='sample'?600:null;
    const rule:Rule={correct:config.correct,incorrect:config.incorrect,unanswered:config.unanswered};
@@ -83,15 +114,40 @@ async function dispatch(req:NextRequest,p:string[]){
  if(path==='reports'&&method==='POST'){const b=z.object({questionId:uuid,reason:z.string().trim().min(5).max(1000)}).parse(await body(req));await db().query("INSERT INTO reports(user_id,question_id,reason) SELECT $1,id,$3 FROM questions WHERE id=$2 AND (NOT demo OR $4) AND (status='published' OR EXISTS(SELECT 1 FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL AND items @> $5::jsonb))",[u.id,b.questionId,b.reason,demo(),JSON.stringify([{id:b.questionId}])]);return json({ok:true})}
  if(p[0]==='admin'){
   role(u,['admin','editor','reviewer']);
-  if(path==='admin/questions'&&method==='GET'){const {rows}=await db().query('SELECT id,topic,stem,options,correct,explanation,source,license,difficulty,demo,status,author_id,reviewer_id FROM questions ORDER BY created_at DESC LIMIT 500');return json({questions:rows})}
+  if(path==='admin/sheets'&&method==='GET'){role(u,['admin','editor']);const {configured,range}=sheetSettings();const imports=(await db().query('SELECT range_name,imported,skipped,created_at FROM sheet_imports ORDER BY created_at DESC LIMIT 10')).rows;return json({configured,range,imports});}
+  if(path==='admin/sheets'&&method==='POST'){
+   role(u,['admin','editor']);
+   const b=z.object({topic:z.string().refine(v=>topics.some(t=>t.id===v)),license:z.string().trim().min(3).max(500),demo:z.boolean(),preview:z.boolean(),hash:z.string().optional()}).parse(await body(req));
+   if(b.demo&&!demo())fail(400,'Demo imports disabled');
+   let fetched:Awaited<ReturnType<typeof readSheet>>;try{fetched=await readSheet(b)}catch(e){fail(400,(e as Error).message)}
+   const {rows,hash,range}=fetched;
+   if(b.preview)return json({count:rows.length,hash,preview:rows.slice(0,5).map(r=>r.question),missingExplanations:rows.filter(r=>r.question.explanation===PENDING_EXPLANATION).length});
+   if(b.hash!==hash)fail(409,'Sheet changed after preview. Preview again.');
+   return tx(async c=>{
+    let imported=0;
+    for(const {question:q,key} of rows){
+     const r=await c.query('INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint,sheet_source_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT DO NOTHING RETURNING id',[blueprint.id,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,u.id,hashToken(q.stem.trim().toLowerCase()),key]);
+     if(r.rowCount){imported++;await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'sheet_draft_created',$2)",[u.id,r.rows[0].id]);}
+    }
+    await c.query('INSERT INTO sheet_imports(actor_id,range_name,imported,skipped) VALUES($1,$2,$3,$4)',[u.id,range,imported,rows.length-imported]);
+    return json({imported,skipped:rows.length-imported},201);
+   });
+  }
+  if(path==='admin/questions'&&method==='GET'){
+   const filters=z.object({q:z.string().max(200).default(''),status:z.enum(['all','draft','in_review','approved','published','retired']).default('all'),page:z.coerce.number().int().min(1).max(100000).default(1)}).parse(Object.fromEntries(req.nextUrl.searchParams));
+   const where="WHERE ($1='all' OR status=$1) AND ($2='' OR strpos(lower(stem),lower($2))>0)";
+   const {rows}=await db().query('SELECT id,topic,stem,options,correct,explanation,source,license,difficulty,demo,status,author_id,reviewer_id FROM questions '+where+' ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $3',[filters.status,filters.q,(filters.page-1)*50]);
+   const total=(await db().query('SELECT count(*)::int n FROM questions '+where,[filters.status,filters.q])).rows[0].n;
+   return json({questions:rows,total,page:filters.page,pageSize:50});
+  }
   if(path==='admin/questions'&&method==='POST'){role(u,['admin','editor']);const q=questionSchema.parse(await body(req));return tx(async c=>json({id:await insertQuestion(c,q,u)},201));}
   if(path==='admin/import'&&method==='POST'){role(u,['admin','editor']);const b=z.object({csv:z.string().max(1_000_000),preview:z.boolean().default(true)}).parse(await body(req));let rows:QuestionInput[];try{rows=parseImport(b.csv)}catch(e){fail(400,(e as Error).message)}if(b.preview)return json({count:rows.length,preview:rows.slice(0,5)});return tx(async c=>{for(const q of rows)await insertQuestion(c,q,u);return json({count:rows.length},201)});}
   if(p[1]==='questions'&&p[2]&&method==='PATCH'){role(u,['admin','editor']);const id=uuid.parse(p[2]);const q=questionSchema.parse(await body(req));if(q.demo&&!demo())fail(400,'Demo content disabled');return tx(async c=>{const r=await c.query("UPDATE questions SET topic=$1,stem=$2,options=$3,correct=$4,explanation=$5,source=$6,license=$7,difficulty=$8,demo=$9,fingerprint=$10 WHERE id=$11 AND status='draft' AND (author_id=$12 OR $13='admin') RETURNING id",[q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,hashToken(q.stem.trim().toLowerCase()),id,u.id,u.role]);if(!r.rowCount)fail(409,'Only owned drafts may be edited');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_updated',$2)",[u.id,id]);return json({ok:true})});}
   if(p[1]==='questions'&&p[2]&&p[3]==='transition'&&method==='POST'){
    const id=uuid.parse(p[2]);const b=z.object({action:z.enum(['review','approve','reject','publish','retire'])}).parse(await body(req));
-   return tx(async c=>{const q=(await c.query('SELECT * FROM questions WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!q)fail(404,'Question not found');const transitions={review:['draft','in_review',['admin','editor']],approve:['in_review','approved',['admin','reviewer']],reject:['in_review','draft',['admin','reviewer']],publish:['approved','published',['admin']],retire:['published','retired',['admin']]} as const;const [from,to,roles]=transitions[b.action];role(u,[...roles]);if(q.status!==from)fail(409,'Invalid editorial transition');if(b.action==='review'&&q.author_id!==u.id&&u.role!=='admin')fail(403,'Only author can submit');if(['approve','reject'].includes(b.action)&&q.author_id===u.id)fail(403,'Independent reviewer required');if(b.action==='publish'&&!q.reviewer_id)fail(409,'Independent review required');await c.query('UPDATE questions SET status=$1,reviewer_id=CASE WHEN $1=\'approved\' THEN $2::uuid ELSE reviewer_id END WHERE id=$3',[to,u.id,id]);await c.query('INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,$2,$3)',[u.id,b.action,id]);return json({ok:true})});
+   return tx(async c=>{const q=(await c.query('SELECT * FROM questions WHERE id=$1 FOR UPDATE',[id])).rows[0];if(!q)fail(404,'Question not found');const transitions={review:['draft','in_review',['admin','editor']],approve:['in_review','approved',['admin','reviewer']],reject:['in_review','draft',['admin','reviewer']],publish:['approved','published',['admin']],retire:['published','retired',['admin']]} as const;const [from,to,roles]=transitions[b.action];role(u,[...roles]);if(q.status!==from)fail(409,'Invalid editorial transition');if(b.action==='review'&&q.explanation===PENDING_EXPLANATION)fail(409,'Add an explanation before submitting for review');if(b.action==='review'&&q.author_id!==u.id&&u.role!=='admin')fail(403,'Only author can submit');if(['approve','reject'].includes(b.action)&&q.author_id===u.id)fail(403,'Independent reviewer required');if(b.action==='publish'&&!q.reviewer_id)fail(409,'Independent review required');await c.query('UPDATE questions SET status=$1,reviewer_id=CASE WHEN $1=\'approved\' THEN $2::uuid ELSE reviewer_id END WHERE id=$3',[to,u.id,id]);await c.query('INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,$2,$3)',[u.id,b.action,id]);return json({ok:true})});
   }
-  if(path==='admin/overview'&&method==='GET'){const counts=(await db().query('SELECT status,count(*)::int AS count FROM questions GROUP BY status')).rows;const reports=(await db().query('SELECT id,question_id,reason,status FROM reports ORDER BY created_at DESC LIMIT 100')).rows;return json({counts,reports})}
+  if(path==='admin/overview'&&method==='GET'){const counts=(await db().query('SELECT status,count(*)::int AS count FROM questions GROUP BY status')).rows;const reports=(await db().query('SELECT id,question_id,reason,status FROM reports ORDER BY created_at DESC LIMIT 100')).rows;const ready=(await db().query("SELECT topic,count(*)::int AS count FROM questions WHERE status='published' AND blueprint_id=$1 AND NOT demo GROUP BY topic",[blueprint.id])).rows;const learners=(await db().query("SELECT count(*)::int count FROM users WHERE role='student' AND NOT disabled")).rows[0].count;return json({counts,reports,ready,learners})}
   if(path==='admin/entitlements'&&method==='POST'){role(u,['admin']);const b=z.object({email:z.string().email().transform(s=>s.toLowerCase()),days:z.number().int().min(1).max(365)}).parse(await body(req));return tx(async c=>{const r=await c.query("INSERT INTO entitlements(user_id,ends_at) SELECT id,now()+make_interval(days=>$2::int) FROM users WHERE email=$1 RETURNING id",[b.email,b.days]);if(!r.rowCount)fail(404,'User not found');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'manual_entitlement',$2)",[u.id,r.rows[0].id]);return json({ok:true})})}
  }
  fail(404,'Route not found');

@@ -1,6 +1,7 @@
 import '@fontsource-variable/manrope';
 import './globals.css';
 import './landing.css';
+import './workspace.css';
 import type {Metadata} from 'next';
 
 const title='Tests MCQ | Practice for Nepal’s CEE';
