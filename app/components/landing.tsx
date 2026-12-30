@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Atom, BookOpenText, Brain, CalendarDots, Check, Circle, Clock, Flask, Leaf, ListChecks, Minus, Plus, Target, X, Heartbeat, Notebook } from '@phosphor-icons/react';
-import {CourseGrid} from './course-catalog';
-import {findCourse} from '../../lib/courses';
+import {CourseGrid,CourseDropdown,usePublicCourses} from './course-catalog';
+import type {PublicCourse} from '../../lib/course-model';
 import { blueprint, topics } from '../../lib/blueprint';
 import { dailyQuestion, nepalDay, recentDays, practiceStreak, validHistory, DAILY_STORAGE_KEY, DAILY_SAMPLE_COUNT, type DailyHistory } from '../../lib/daily-practice';
 
@@ -40,6 +40,7 @@ function CTA({ children = 'Start practicing' }: { children?: ReactNode }) {
 }
 
 export function MarketingHeader() {
+  const catalog=usePublicCourses();
   const [open, setOpen] = useState(false);
   const path = usePathname();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -71,14 +72,14 @@ export function MarketingHeader() {
       <div className="lp-nav">
         <Wordmark/>
         <nav className="lp-nav-links" aria-label="Main navigation">
-          {navLinks.map(link => <Link key={link.href} href={link.href} aria-current={path === link.href ? 'page' : undefined}>{link.label}</Link>)}
+          {navLinks.map(link => link.href==='/courses'?<CourseDropdown key={link.href} catalog={catalog}/>:<Link key={link.href} href={link.href} aria-current={path === link.href ? 'page' : undefined}>{link.label}</Link>)}
         </nav>
         <div className="lp-nav-actions"><Link href="/sign-in" className="lp-signin body-5">Sign in</Link><CTA/></div>
         <button ref={menuButton} className={'lp-menu-toggle '+(open?'is-open':'')} type="button" aria-label={open?'Close navigation':'Open navigation'} aria-expanded={open} aria-controls="lp-mobile-menu" onClick={() => setOpen(v => !v)}><span/><span/><span/></button>
       </div>
     </header>
     {open && <div ref={panel} className="lp-mobile-menu" id="lp-mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation">
-      <nav aria-label="Mobile navigation">{navLinks.map((link,i) => <Link style={{animationDelay: (i*60)+'ms'}} onClick={() => setOpen(false)} href={link.href} key={link.href} aria-current={path===link.href?'page':undefined}>{link.label}<ArrowUpRight size={22}/></Link>)}
+      <nav aria-label="Mobile navigation">{navLinks.map((link,i) => link.href==='/courses'?<CourseDropdown key={link.href} catalog={catalog} onNavigate={()=>setOpen(false)}/>:<Link style={{animationDelay: (i*60)+'ms'}} onClick={() => setOpen(false)} href={link.href} key={link.href} aria-current={path===link.href?'page':undefined}>{link.label}<ArrowUpRight size={22}/></Link>)}
       <Link href="/sign-in" onClick={() => setOpen(false)} style={{animationDelay:'240ms'}}>Sign in<ArrowUpRight size={22}/></Link>
       <Link href="/sign-up" onClick={() => setOpen(false)} className="lp-cta button-md" style={{animationDelay:'300ms'}}>Start practicing<ArrowRight size={20}/></Link></nav>
     </div>}
@@ -221,13 +222,13 @@ export default function Landing({initialDay}:{initialDay:string}) {
   </div>;
 }
 
-export function PublicCourses({courseId}:{courseId?:string}){
- const course=courseId?findCourse(courseId):undefined;
+export function PublicCourses({course,initial}:{course?:PublicCourse;initial:PublicCourse[]}){
+ const config=course?.blueprint;
  return <div className="lp-page"><MarketingHeader/><main className="lp-wrap course-public" id="main-content" tabIndex={-1}>
-  {!course?<><div className="course-page-head"><h1 className="heading-1">Explore courses.</h1><p className="body-3">Find the exam you are preparing for. Only CEE is available in the current preview.</p></div><CourseGrid/></>:<>
+  {!course?<><div className="course-page-head"><h1 className="heading-1">Explore courses.</h1><p className="body-3">Find the exam you are preparing for. Available courses and upcoming exams are listed below.</p></div><CourseGrid initial={initial}/></>:<>
    <Link className="lp-text-link body-4" href="/courses">← All courses</Link>
-   <div className="course-detail-hero"><div><span className={'course-status '+(course.status==='available'?'available':'upcoming')}>{course.status==='available'?'Available · Demo preview':'Coming soon'}</span><h1 className="heading-1">{course.name}</h1><p className="body-3">{course.description}</p></div>{course.status==='available'&&<Link className="lp-cta button-md" href="/app/courses/cee">Open CEE course <ArrowRight size={20}/></Link>}</div>
-   {course.status==='available'?<><section className="course-exam-facts" aria-label="CEE exam pattern"><div><b>200</b><span>questions / marks</span></div><div><b>180 min</b><span>exam duration</span></div><div><b>−0.25</b><span>wrong answer penalty</span></div><Link href="/exam-pattern" className="lp-text-link">See exam pattern <ArrowUpRight size={16}/></Link></section><section className="course-detail-subjects"><h2 className="heading-2">Subjects and chapters</h2><p className="body-3">Explore the syllabus; sign in to browse MCQs and start chapter practice. Current questions are labeled demo samples.</p><div className="lp-subject-list">{blueprint.subjects.map((s,i)=>{const Icon=subjectIcons[i];return <details key={s.id} className="lp-subject"><summary><span className="lp-subject-icon" style={{color:subjectColors[i]}}><Icon size={28}/></span><span className="lp-subject-name title-1">{s.name}</span><span className="title-2 lp-marks">{s.topics.reduce((n,t)=>n+t[2],0)} marks</span><Plus size={20} className="lp-subject-plus"/></summary><div className="lp-chapters">{s.topics.map(([id,name,weight])=><Link key={id} href={'/app/courses/cee/'+s.id+'/'+id}><span>{name}</span><b>{weight} marks <ArrowUpRight size={14}/></b></Link>)}</div></details>})}</div></section></>:<div className="course-soon-panel"><h2 className="heading-3">This course is not available yet.</h2><p>MCQs and practice sets will be added after content is prepared and reviewed.</p><Link className="lp-cta button-md" href="/courses">Explore available courses <ArrowRight size={18}/></Link></div>}
+   <div className="course-detail-hero"><div><span className={'course-status '+(course.status==='available'?'available':'upcoming')}>{course.status==='available'?'Available · Demo preview':'Coming soon'}</span><h1 className="heading-1">{course.name}</h1><p className="body-3">{course.description}</p></div>{course.status==='available'&&<Link className="lp-cta button-md" href={"/app/courses/"+course.id}>Open {course.shortName} course <ArrowRight size={20}/></Link>}</div>
+   {course.status==='available'?<><section className="course-exam-facts" aria-label="Exam pattern"><div><b>{config?.questionCount}</b><span>questions / marks</span></div><div><b>{(config?.durationSeconds??0)/60} min</b><span>exam duration</span></div><div><b>{(config?.incorrect??0)/4}</b><span>wrong answer penalty</span></div></section><section className="course-detail-subjects"><h2 className="heading-2">Subjects and chapters</h2><p className="body-3">Explore the syllabus; sign in to browse MCQs and start chapter practice. Current questions are labeled demo samples.</p><div className="lp-subject-list">{config?.subjects.map((s,i)=>{const Icon=subjectIcons[i%subjectIcons.length];return <details key={s.id} className="lp-subject"><summary><span className="lp-subject-icon" style={{color:subjectColors[i%subjectColors.length]}}><Icon size={28}/></span><span className="lp-subject-name title-1">{s.name}</span><span className="title-2 lp-marks">{s.topics.reduce((n,t)=>n+t[2],0)} marks</span><Plus size={20} className="lp-subject-plus"/></summary><div className="lp-chapters">{s.topics.map(([id,name,weight])=><Link key={id} href={'/app/courses/'+course.id+'/'+s.id+'/'+id}><span>{name}</span><b>{weight} marks <ArrowUpRight size={14}/></b></Link>)}</div></details>})}</div></section></>:<div className="course-soon-panel"><h2 className="heading-3">This course is not available yet.</h2><p>MCQs and practice sets will be added after content is prepared and reviewed.</p><Link className="lp-cta button-md" href="/courses">Explore available courses <ArrowRight size={18}/></Link></div>}
   </>}
  </main><MarketingFooter/></div>
 }

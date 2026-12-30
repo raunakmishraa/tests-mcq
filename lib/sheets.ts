@@ -1,7 +1,7 @@
 import {createHash,createSign} from 'node:crypto';
 import {questionSchema,type QuestionInput} from './content';
 export const PENDING_EXPLANATION='[Explanation pending editorial review]';
-export type SheetInput={topic:string;license:string;demo:boolean};
+export type SheetInput={topic:string;license:string;demo:boolean;strictChapter?:boolean};
 export type SheetRow={question:QuestionInput;key:string|null};
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const normalize=(s:unknown)=>String(s??'').trim();
@@ -19,6 +19,7 @@ export function parseSheet(values:unknown[][],defaults:SheetInput,sourceId:strin
     const options=opts.map(v),answer=v(correct);
     const letter='ABCD'.indexOf(answer.toUpperCase()), numeric=/^[1-4]$/.test(answer)?Number(answer)-1:-1;
     const selected=answer.length===1&&letter>=0?letter:numeric>=0?numeric:options.indexOf(answer);
+    if(defaults.strictChapter&&v(column('topic'))&&v(column('topic'))!==defaults.topic)throw Error('Sheet row '+(index+2)+': topic does not match selected chapter');
     const parsed=questionSchema.safeParse({topic:v(column('topic'))||defaults.topic,stem:v(stem),options,correct:selected,explanation:v(column('explanation'))||PENDING_EXPLANATION,source:v(column('source'))||'Google Sheets editorial import',license:v(column('license'))||defaults.license,difficulty:v(column('difficulty'))||'medium',demo:defaults.demo});
     if(!parsed.success)throw Error('Sheet row '+(index+2)+': '+parsed.error.issues.map(i=>i.path.join('.')+' '+i.message).join('; '));
     const id=v(column('id','question_id')),key=id?digest(sourceId+'\0'+id):null;
@@ -28,15 +29,13 @@ export function parseSheet(values:unknown[][],defaults:SheetInput,sourceId:strin
   if(!rows.length)throw Error('No questions found');
   return rows;
 }
+export function validSource(id:string,range:string){return id.length<=200&&range.length<=160&&/^[A-Za-z0-9_-]+$/.test(id)&&/^.+!A1:[A-Z](?:[1-9]\d?|[1-4]\d\d|50[01])$/.test(range)}
 export function sheetSettings(){
   const id=process.env.GOOGLE_SHEET_ID??'',range=process.env.GOOGLE_SHEET_RANGE??'Questions!A1:N501';
-  const configured=!!(id&&process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL&&process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY);
-  // Only a configured A1 range bounded to 501 rows/26 columns; no user arbitrary URLs.
-  const valid=/^[A-Za-z0-9_-]+$/.test(id)&&/^.+!A1:[A-Z](?:[1-9]\d?|[1-4]\d\d|50[01])$/.test(range);
-  return {id,range,configured:configured&&valid};
+  return {id,range,configured:!!(process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL&&process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY)};
 }
-export async function readSheet(defaults:SheetInput){
-  const {id,range,configured}=sheetSettings();if(!configured)throw Error('Google Sheets credentials or bounded range not configured');
+export async function readSheet(defaults:SheetInput,source?:{id:string;range:string}){
+  const settings=sheetSettings(),{id,range}=source??settings;if(!settings.configured||!validSource(id,range))throw Error('Google Sheets credentials or bounded range not configured');
   const b64=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString('base64url');
   const now=Math.floor(Date.now()/1000),tokenUrl='https://oauth2.googleapis.com/token';
   const message=b64({alg:'RS256',typ:'JWT'})+'.'+b64({iss:process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,scope:'https://www.googleapis.com/auth/spreadsheets.readonly',aud:tokenUrl,iat:now,exp:now+3600});
@@ -48,5 +47,5 @@ export async function readSheet(defaults:SheetInput){
   if(!response.ok)throw Error('Unable to read Google Sheet; check sharing and range');
   const raw=await response.text();if(raw.length>2_000_000)throw Error('Sheet response too large');
   const data=JSON.parse(raw),sourceId=id+':'+range.split('!')[0],rows=parseSheet(data.values??[],defaults,sourceId);
-  return {rows,range,hash:digest(JSON.stringify(rows))};
+  return {rows,range,hash:digest(JSON.stringify({id,range,rows}))};
 }

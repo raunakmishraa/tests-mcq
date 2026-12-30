@@ -50,7 +50,6 @@ CREATE TABLE IF NOT EXISTS revision_items (
 );
 CREATE INDEX IF NOT EXISTS revision_due_idx ON revision_items(user_id,due_date);
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS sheet_source_key text;
-CREATE UNIQUE INDEX IF NOT EXISTS sheet_source_unique ON questions(sheet_source_key) WHERE sheet_source_key IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sheet_imports (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid NOT NULL REFERENCES users(id),
  range_name text NOT NULL, imported int NOT NULL, skipped int NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
@@ -69,3 +68,40 @@ END $$;
 
 -- Ordered chapter library pagination on the published question bank.
 CREATE INDEX IF NOT EXISTS published_chapter_library_idx ON questions(blueprint_id,topic,created_at,id) WHERE status='published';
+
+-- Phase 4: database-managed course catalog and immutable published blueprint revisions.
+CREATE TABLE IF NOT EXISTS course_catalog(
+ id text PRIMARY KEY CHECK(id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+ name text NOT NULL, short_name text NOT NULL, category text NOT NULL, description text NOT NULL,
+ status text NOT NULL DEFAULT 'coming-soon' CHECK(status IN ('coming-soon','available')),
+ blueprint_id text NOT NULL UNIQUE REFERENCES blueprints(id),
+ draft_config jsonb NOT NULL, revision int NOT NULL DEFAULT 0 CHECK(revision>=0),
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS blueprint_revisions(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), course_id text NOT NULL REFERENCES course_catalog(id),
+ revision int NOT NULL CHECK(revision>0), config jsonb NOT NULL, actor_id uuid REFERENCES users(id),
+ created_at timestamptz NOT NULL DEFAULT now(), UNIQUE(course_id,revision)
+);
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS blueprint_revision_id uuid REFERENCES blueprint_revisions(id);
+CREATE TABLE IF NOT EXISTS chapter_sheet_sources(
+ course_id text NOT NULL REFERENCES course_catalog(id), topic text NOT NULL,
+ spreadsheet_id text NOT NULL, range_name text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(course_id,topic)
+);
+ALTER TABLE sheet_imports ADD COLUMN IF NOT EXISTS course_id text REFERENCES course_catalog(id);
+ALTER TABLE sheet_imports ADD COLUMN IF NOT EXISTS topic text;
+-- Allow identical prompts in separate course banks while retaining deduplication within each bank.
+ALTER TABLE questions DROP CONSTRAINT IF EXISTS questions_fingerprint_key;
+CREATE UNIQUE INDEX IF NOT EXISTS question_blueprint_fingerprint_unique ON questions(blueprint_id,fingerprint);
+DROP INDEX IF EXISTS sheet_source_unique;
+CREATE UNIQUE INDEX IF NOT EXISTS question_blueprint_sheet_source_unique ON questions(blueprint_id,sheet_source_key) WHERE sheet_source_key IS NOT NULL;
+DO $$ DECLARE t text; r text; BEGIN
+ FOREACH t IN ARRAY ARRAY['course_catalog','blueprint_revisions','chapter_sheet_sources'] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+  EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC',t);
+  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I',t,r); END IF;
+  END LOOP;
+ END LOOP;
+END $$;

@@ -1,6 +1,6 @@
 # Tests MCQ — CEE-first exam preparation platform
 
-**Status:** Phase 3 development MVP (local preview; not production-ready)  
+**Status:** Phase 4 development MVP (local preview; not production-ready)  
 **Project:** Independent CEE preparation platform (working brand: Tests MCQ; final consumer-facing name pending)  
 **Launch scope:** Nepal Medical Education Commission (MEC) bachelor-level CEE, **Group I first** (MBBS/BDS/BSc Nursing/BSc Midwifery/BASLP/B Perfusion Technology). Other MEC groups are prepared as extensible exam profiles but require validated separate question banks before release.
 
@@ -10,6 +10,7 @@ See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for No
 See [Landing page redesign and verification](docs/10-landing-redesign.md) for the marketing interface and daily demo challenge.
 See [Phase 2 — student/admin workspace and integrations](docs/11-phase-2-student-admin-supabase-sheets.md) for Supabase Auth/Postgres and private Google Sheets setup.
 See [Course catalog and chapter library](docs/12-course-catalog-and-chapter-library.md) for the exam-independent course discovery and weighted question-bank structure.
+See [Admin-managed courses and chapter Sheets](docs/13-admin-course-management.md) for no-code course configuration, chapter weightage and private spreadsheet imports.
 
 ## Design-first planning pack
 1. [Product requirements](docs/01-product-requirements.md)

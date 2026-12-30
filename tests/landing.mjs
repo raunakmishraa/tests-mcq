@@ -8,6 +8,10 @@ try {
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base);
   await page.getByRole('heading',{name:'Prepare for your next exam, one question at a time.'}).waitFor();
+  await page.getByRole('button',{name:'Expand courses'}).click();
+  await page.getByRole('link',{name:'CEE',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('button',{name:'Expand courses'}).getAttribute('aria-expanded'),'false');
   const question=page.getByRole('article',{name:'Daily question'});
   await question.getByRole('button',{name:/Option A:/}).click();
   await question.getByText('Come back tomorrow for the next sample.').waitFor();
@@ -36,7 +40,8 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.getByRole('dialog',{name:'Navigation'}).count(),0);
   await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Courses'}).click();
+  await page.getByRole('dialog',{name:'Navigation'}).getByRole('button',{name:'Expand courses'}).click();
+  await page.getByRole('dialog',{name:'Navigation'}).getByRole('link',{name:'All courses'}).click();
   await page.waitForURL('**/courses');
   assert.equal(await page.getByRole('dialog',{name:'Navigation'}).count(),0);
   await page.goto(base);

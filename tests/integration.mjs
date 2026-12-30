@@ -105,6 +105,38 @@ try{
  assert.ok(Date.parse(m.expiresAt)-Date.parse(m.serverNow)>10790000);
  await request('attempts/'+mock+'/answers/'+m.items[0].id,'PUT',{selected:0,flagged:false,version:0},s);
  assert.equal((await request('attempts/'+mock+'/submit','POST',undefined,s)).data.result.score,1);
+ // Course management: independent bank, draft validation, publish and stable revision snapshots.
+ const cid='fixture-'+randomUUID(),meta={id:cid,name:'Demo fixture course',shortName:'Fixture',category:'Engineering',description:'Disposable integration fixture only.'};
+ await request('admin/courses','POST',meta,s,403);
+ await request('admin/courses','POST',meta,reviewer,403);
+ await request('admin/courses','POST',meta,admin,201);
+ assert.equal((await request('courses')).data.courses.find(c=>c.id===cid).status,'coming-soon');
+ const config={questionCount:3,durationSeconds:120,correct:4,incorrect:-1,unanswered:0,subjects:[{id:'engineering',name:'Engineering',topics:[['basics','Basics',2],['advanced','Advanced',1]]}]};
+ await request('admin/courses/'+cid+'/structure','PUT',{...config,subjects:[...config.subjects,...config.subjects]},admin,400);
+ await request('admin/courses/'+cid+'/structure','PUT',{...config,questionCount:4},admin);
+ await request('admin/courses/'+cid+'/publish','POST',{launch:true},admin,400);
+ await request('admin/courses/'+cid+'/structure','PUT',config,admin);
+ await request('admin/sheets/source','PUT',{courseId:cid,topic:'basics',id:'demo_sheet',range:"'Basics'!A1:N501"},admin);
+ const saved=(await request('admin/sheets?courseId='+cid+'&topic=basics','GET',undefined,admin)).data;assert.equal(saved.id,'demo_sheet');
+ await request('admin/sheets/source','PUT',{courseId:cid,topic:'missing',id:'demo_sheet',range:'Basics!A1:N501'},admin,404);
+ await request('catalog?courseId='+cid,'GET',undefined,s,404);
+ await request('admin/courses/'+cid+'/publish','POST',{launch:true},admin);
+ assert.equal((await request('catalog?courseId='+cid,'GET',undefined,s)).data.blueprint.questionCount,3);
+ const question=(topic,i)=>({courseId:cid,topic,stem:'Disposable synthetic question '+cid+' '+i,options:['One','Two','Three','Four'],correct:0,explanation:'Synthetic fixture explanation',source:'Test fixture',license:'Test fixture',difficulty:'easy',demo:false});
+ for(const [i,topic] of ['basics','basics','advanced'].entries()){
+  const id=(await request('admin/questions','POST',question(topic,i),admin,201)).data.id;
+  await request('admin/questions/'+id+'/transition','POST',{action:'review'},admin);
+  await request('admin/questions/'+id+'/transition','POST',{action:'approve'},reviewer);
+  await request('admin/questions/'+id+'/transition','POST',{action:'publish'},admin);
+ }
+ assert.equal((await request('admin/questions?courseId='+cid+'&topic=basics','GET',undefined,admin)).data.total,2);
+ const newChapter=(await request('courses/'+cid+'/engineering/basics/mcqs','GET',undefined,s)).data;assert.equal(newChapter.total,2);assert.ok(!('correct' in newChapter.questions[0]));
+ const newMock=(await request('attempts','POST',{courseId:cid,mode:'mock',requestKey:randomUUID()},s,201)).data.id;
+ const newPlayer=(await request('attempts/'+newMock,'GET',undefined,s)).data;assert.equal(newPlayer.items.length,3);assert.equal(newPlayer.items.filter(i=>i.topic==='basics').length,2);
+ await request('admin/courses/'+cid+'/structure','PUT',{...config,incorrect:-2},admin);
+ await request('admin/courses/'+cid+'/publish','POST',{launch:true},admin);
+ const snapshots=(await db.query('SELECT a.rule,r.revision FROM attempts a JOIN blueprint_revisions r ON r.id=a.blueprint_revision_id WHERE a.id=$1',[newMock])).rows[0];assert.equal(snapshots.revision,1);assert.equal(snapshots.rule.incorrect,-1);
+ await request('admin/courses/'+cid+'/structure','PUT',{...config,subjects:[]},admin,409);
  await request('auth/logout','POST',undefined,s);await request('me','GET',undefined,s,401);
  console.log('Integration checks passed:',checks,'HTTP assertions plus scoring, ownership, expiration, and 200-item topic allocation.');
 }finally{await db.end();}
