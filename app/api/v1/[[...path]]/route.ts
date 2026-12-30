@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {z,ZodError} from 'zod';
 import {db,tx} from '../../../../lib/db';
 import {hashPassword,hashToken,verifyPassword,token} from '../../../../lib/security';
+import {activeCourse,findChapter} from '../../../../lib/courses';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
 import {authClient,linkedProfile,localDemoAuth} from '../../../../lib/supabase-auth';
@@ -65,9 +66,20 @@ async function dispatch(req:NextRequest,p:string[]){
   return json({items:rows});
  }
  if(path==='catalog'&&method==='GET'){const {rows}=await db().query("SELECT topic,count(*)::int AS count,count(*) FILTER(WHERE NOT demo)::int AS real FROM questions WHERE status='published' AND blueprint_id=$1 AND (NOT demo OR $2) GROUP BY topic",[blueprint.id,allowedDemo()]);return json({blueprint,counts:rows,demo:demo()});}
+ if(p[0]==='courses'&&p.length===5&&p[4]==='mcqs'&&method==='GET'){
+  const chapter=findChapter(p[1],p[2],p[3]);if(!chapter)fail(404,'Course or chapter not available');
+  const page=z.coerce.number().int().min(1).max(100000).default(1).parse(req.nextUrl.searchParams.get('page')??undefined);
+  const args=[blueprint.id,chapter.id,demo()];
+  const where="WHERE blueprint_id=$1 AND topic=$2 AND status='published' AND (NOT demo OR $3)";
+  const {rows}=await db().query('SELECT id,stem,demo FROM questions '+where+' ORDER BY created_at,id LIMIT 20 OFFSET $4',[...args,(page-1)*20]);
+  const total=(await db().query('SELECT count(*)::int total FROM questions '+where,args)).rows[0].total;
+  return json({questions:rows,total,page,pageSize:20});
+ }
  if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT id,mode,started_at,expires_at,submitted_at,result,jsonb_array_length(items) AS count FROM attempts WHERE user_id=$1 ORDER BY started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
  if(path==='attempts'&&method==='POST'){
-  const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),revision:z.boolean().default(false),requestKey:uuid}).parse(await body(req));
+  const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),revision:z.boolean().default(false),courseId:z.string().default('cee'),questionId:uuid.optional(),requestKey:uuid}).parse(await body(req));
+  if(!activeCourse(b.courseId))fail(404,'Course not available');
+  if(b.questionId&&(b.mode!=='practice'||b.count!==1||b.revision||!b.topic||!b.subject||!findChapter(b.courseId,b.subject,b.topic)))fail(400,'Select one question from a valid chapter');
   return tx(async c=>{
    await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
    const prev=await c.query('SELECT id FROM attempts WHERE user_id=$1 AND request_key=$2',[u.id,b.requestKey]);if(prev.rows[0])return json({id:prev.rows[0].id});
@@ -84,7 +96,7 @@ async function dispatch(req:NextRequest,p:string[]){
    const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo';
    const {rows}=b.mode==='mock'
     ?await c.query(`SELECT item.* FROM jsonb_to_recordset($2::jsonb) w(id text,weight int) CROSS JOIN LATERAL (SELECT ${selectColumns} FROM questions q WHERE q.blueprint_id=$1 AND q.topic=w.id AND q.status='published' AND NOT q.demo ORDER BY random() LIMIT w.weight) item`,[blueprint.id,JSON.stringify(weights)])
-    :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[blueprint.id,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count]);
+    :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) AND ($8::uuid IS NULL OR q.id=$8::uuid) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[blueprint.id,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count,b.questionId??null]);
    const bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
    let items:Item[];
    if(b.mode==='mock'){try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}

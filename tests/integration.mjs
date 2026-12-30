@@ -61,6 +61,18 @@ try{
  await request('attempts/'+revisit+'/submit','POST',undefined,s);
  assert.ok((await request('study/revision','GET',undefined,s)).data.items[0].interval_days>=3);
 
+ await request('courses/cee/physics/mechanics/mcqs','GET',undefined,undefined,401);
+ const chapterList=(await request('courses/cee/physics/mechanics/mcqs','GET',undefined,s)).data;
+ assert.equal(chapterList.total,1);assert.ok(chapterList.questions.every(q=>!('correct' in q)&&!('explanation' in q)&&!('options' in q)));
+ await request('courses/ioe/physics/mechanics/mcqs','GET',undefined,s,404);
+ await request('courses/cee/zoology/mechanics/mcqs','GET',undefined,s,404);
+ const chosen=chapterList.questions[0].id;
+ await request('attempts','POST',{mode:'practice',courseId:'ioe',count:1,requestKey:randomUUID()},s,404);
+ await request('attempts','POST',{mode:'practice',courseId:'cee',count:1,subject:'zoology',topic:'human-physiology',questionId:chosen,requestKey:randomUUID()},s,409);
+ const selected=(await request('attempts','POST',{mode:'practice',courseId:'cee',subject:'physics',topic:'mechanics',questionId:chosen,count:1,requestKey:randomUUID()},s,201)).data.id;
+ const selectedPlayer=(await request('attempts/'+selected,'GET',undefined,s)).data;
+ assert.equal(selectedPlayer.items[0].id,chosen);assert.ok(!('correct' in selectedPlayer.items[0]));
+ await request('attempts/'+selected+'/submit','POST',undefined,s);
  await request('bookmarks/'+first,'POST',undefined,s);assert.equal((await request('bookmarks','GET',undefined,s)).data.bookmarks.length,1);
  await request('attempts','POST',{mode:'practice',count:10,requestKey:randomUUID()},s,403);
  await request('attempts','POST',{mode:'mock',requestKey:randomUUID()},s,403);

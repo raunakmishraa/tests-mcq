@@ -2,10 +2,11 @@ import '@fontsource-variable/manrope';
 import './globals.css';
 import './landing.css';
 import './workspace.css';
+import './courses.css';
 import type {Metadata} from 'next';
 
-const title='Tests MCQ | Practice for Nepal’s CEE';
-const description='Daily demo MCQs, chapter practice, timed exams and answer review for Nepal’s Medical Education Common Entrance Examination, Group I.';
+const title='Tests MCQ | Exam preparation in Nepal';
+const description='Explore exam preparation courses, chapterwise MCQs, timed tests and revision. CEE Group I demo preview is available first.';
 export const metadata:Metadata={
   metadataBase:new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
   title,description,

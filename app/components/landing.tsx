@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, ArrowUpRight, Atom, BookOpenText, Brain, CalendarDots, Check, Circle, Clock, Flask, Leaf, ListChecks, Minus, Plus, Target, X, Heartbeat, Notebook } from '@phosphor-icons/react';
+import {CourseGrid} from './course-catalog';
+import {findCourse} from '../../lib/courses';
 import { blueprint, topics } from '../../lib/blueprint';
 import { dailyQuestion, nepalDay, recentDays, practiceStreak, validHistory, DAILY_STORAGE_KEY, DAILY_SAMPLE_COUNT, type DailyHistory } from '../../lib/daily-practice';
 
@@ -11,19 +13,19 @@ const subjectIcons = [Heartbeat, Leaf, Flask, Atom, Brain];
 const subjectColors = ['#9b452f', '#315b43', '#655084', '#335b83', '#8d641e'];
 const navLinks = [
   { href: '/#daily', label: 'Daily question' },
-  { href: '/#subjects', label: 'Subjects' },
-  { href: '/exam-pattern', label: 'Exam pattern' },
+  { href: '/courses', label: 'Courses' },
+  { href: '/#features', label: 'How it works' },
   { href: '/pricing', label: 'Plans' },
 ];
 export const questions = [
-  ['Which CEE programs does this cover?', 'The first release focuses on MEC CEE Group I: MBBS, BDS, BSc Nursing, BSc Midwifery, BASLP and B Perfusion Technology.'],
+  ['Which courses are available?', 'CEE Group I is our first course, currently available as a demo preview. Engineering, management, licensing, public service and other courses are coming soon.'],
   ['Can I try a question without an account?', 'Yes. The daily demo question is on this page. Create a free preview account for chapter practice and saved results. No payment is required.'],
   ['Are these official CEE past questions?', 'No. The current questions are original demo samples for testing the platform. The reviewed question bank will be added later.'],
   ['How are mock exams scored?', 'The Group I blueprint uses 200 questions in 180 minutes, with +1 for a correct answer, −0.25 for a wrong answer and 0 for an unanswered question. Full mocks require enough reviewed questions in every chapter.'],
   ['Can I practice on my phone?', 'Yes. You can answer questions, mark them for review, and view your results in a mobile browser. An internet connection is required.'],
   ['Will my daily practice history follow me to another device?', 'The public daily question history stays in this browser. Signed in practice attempts are saved to your account separately.'],
   ['Can I buy a premium subscription now?', 'Not yet. The free preview is available for testing, but payment and paid subscriptions are not open.'],
-  ['Is this the official MEC website?', 'No. Tests MCQ is an independent CEE preparation platform. Check MEC notices for official examination information.'],
+  ['Is this the official MEC website?', 'No. Tests MCQ is an independent exam preparation platform. Check MEC notices for official examination information.'],
 ] as const;
 
 function Wordmark() {
@@ -85,8 +87,8 @@ export function MarketingHeader() {
 
 export function MarketingFooter() {
   return <footer className="lp-footer">
-    <div><Wordmark/><p className="caption-2">Independent preparation for Nepal's CEE.<br/>Not affiliated with MEC.</p></div>
-    <nav aria-label="Footer navigation"><Link href="/exam-pattern">Exam pattern</Link><Link href="/faq">Help</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav>
+    <div><Wordmark/><p className="caption-2">Independent exam preparation for Nepal.<br/>Not affiliated with MEC.</p></div>
+    <nav aria-label="Footer navigation"><Link href="/courses">Courses</Link><Link href="/exam-pattern">CEE exam pattern</Link><Link href="/faq">Help</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></nav>
   </footer>;
 }
 
@@ -117,7 +119,7 @@ function DailyChallenge({ initialDay }: { initialDay: string }) {
   }
   const dateLabel = new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}).format(new Date(day+'T00:00:00Z'));
   return <article id="daily" className="lp-daily" aria-labelledby="daily-title">
-    <div className="lp-daily-head"><div className="lp-daily-title"><span className="lp-daily-icon"><CalendarDots size={24} weight="regular" aria-hidden="true"/></span><div><h2 id="daily-title" className="heading-6">Daily question</h2><p className="caption-2">{dateLabel} · Demo sample</p></div></div><span className="lp-subject-label caption-3">{topic?.subjectName ?? 'CEE'}</span></div>
+    <div className="lp-daily-head"><div className="lp-daily-title"><span className="lp-daily-icon"><CalendarDots size={24} weight="regular" aria-hidden="true"/></span><div><h2 id="daily-title" className="heading-6">Daily question</h2><p className="caption-2">{dateLabel} · CEE demo sample</p></div></div><span className="lp-subject-label caption-3">{topic?.subjectName ?? 'CEE'}</span></div>
     <div className="lp-daily-content">
       <p className="caption-4 lp-topic">{topic?.name}</p>
       <h3 className="heading-5">{q.stem}</h3>
@@ -184,34 +186,18 @@ export default function Landing({initialDay}:{initialDay:string}) {
     <main id="main-content" tabIndex={-1}>
       <section className="lp-hero lp-wrap">
         <div className="lp-hero-copy">
-          <p className="lp-overline caption-3"><span/> Medical entrance preparation in Nepal</p>
-          <h1 className="heading-1">Prepare for CEE with a question every day.</h1>
-          <p className="body-3 lp-lede">Practice by chapter, review your mistakes and get familiar with the medical entrance exam.</p>
-          <div className="lp-hero-action"><CTA/><span className="caption-2">Free preview. No payment needed.</span></div>
-          <div className="lp-hero-note"><Check size={18} weight="bold" aria-hidden="true"/><span className="body-6">Based on the 2026 MEC Group I blueprint.</span></div>
+          <p className="lp-overline caption-3"><span/> Exam preparation in Nepal</p>
+          <h1 className="heading-1">Prepare for your next exam, one question at a time.</h1>
+          <p className="body-3 lp-lede">Find your course, practice chapter by chapter, and build confidence before exam day.</p>
+          <div className="lp-hero-action"><Link href="/courses" className="lp-cta button-md">Browse courses <ArrowRight size={20}/></Link><span className="caption-2">CEE demo preview available now.</span></div>
+          <div className="lp-hero-note"><Check size={18} weight="bold" aria-hidden="true"/><span className="body-6">Chapterwise MCQs, revision and timed practice.</span></div>
         </div>
         <DailyChallenge initialDay={initialDay}/>
       </section>
-      <div className="lp-exam-band"><div className="lp-wrap lp-exam-inner">
-        <p className="title-3">The CEE Group I exam</p>
-        <div className="lp-exam-fact"><b className="heading-4">200</b><span className="caption-2">questions</span></div>
-        <div className="lp-exam-fact"><b className="heading-4">180</b><span className="caption-2">minutes</span></div>
-        <div className="lp-exam-fact"><b className="heading-4">−0.25</b><span className="caption-2">per wrong answer</span></div>
-        <Link href="/exam-pattern" className="lp-text-link body-4">See exam pattern <ArrowUpRight size={18}/></Link>
-      </div></div>
-      <Reveal id="subjects" className="lp-wrap lp-section lp-subjects">
-        <div className="lp-section-intro"><h2 className="heading-2">Study the chapters that count.</h2><p className="body-3">The question distribution helps you plan what to revise. Choose a subject to see its chapters and marks.</p></div>
-        <div className="lp-subject-list">{blueprint.subjects.map((s,i)=>{
-          const Icon=subjectIcons[i], total=s.topics.reduce((sum,t)=>sum+t[2],0);
-          return <details key={s.id} className="lp-subject"><summary>
-            <span className="lp-subject-icon" style={{color:subjectColors[i]}}><Icon size={28} weight="regular"/></span>
-            <span className="lp-subject-name title-1">{s.name}</span>
-            <span className="lp-subject-meter" aria-hidden="true"><span style={{width:total*2+'%',background:subjectColors[i]}}/></span>
-            <span className="title-2 lp-marks">{total} marks</span>
-            <Plus size={20} className="lp-subject-plus" aria-hidden="true"/>
-          </summary><div className="lp-chapters">{s.topics.map(([id,name,weight])=><p key={id}><span>{name}</span><b>{weight}</b></p>)}</div></details>;
-        })}</div>
-        <Link href="/exam-pattern" className="lp-text-link body-4">View the full syllabus breakdown <ArrowUpRight size={18}/></Link>
+      <Reveal id="courses" className="lp-wrap lp-section lp-courses">
+        <div className="lp-section-intro"><h2 className="heading-2">Find your exam.</h2><p className="body-3">Choose the course you are preparing for. CEE is our first available course; the other courses are planned for future releases.</p></div>
+        <CourseGrid featured/>
+        <Link href="/courses" className="lp-text-link body-4">Browse all courses <ArrowUpRight size={18}/></Link>
       </Reveal>
       <Tagline/>
       <Reveal id="features" className="lp-wrap lp-section lp-study-flow">
@@ -227,10 +213,21 @@ export default function Landing({initialDay}:{initialDay:string}) {
         <div className="lp-faq-list">{questions.map(([q,a])=><details key={q}><summary className="title-3">{q}<span><Plus size={20} className="lp-faq-plus"/><Minus size={20} className="lp-faq-minus"/></span></summary><p className="body-3">{a}</p></details>)}</div>
       </Reveal>
       <Reveal className="lp-wrap lp-end">
-        <div><h2 className="heading-2">Make today's practice count.</h2><p className="body-3">Try the free preview, save your results and build a routine before the exam.</p></div><CTA/>
+        <div><h2 className="heading-2">Make today's practice count.</h2><p className="body-3">Choose a course and begin your preparation.</p></div><Link href="/courses" className="lp-cta button-md">Browse courses <ArrowRight size={20}/></Link>
       </Reveal>
-      <p className="lp-wrap lp-demo-disclaimer caption-2">The daily challenge rotates through {DAILY_SAMPLE_COUNT} original demo questions. Expert reviewed CEE content will be added later.</p>
+      <p className="lp-wrap lp-demo-disclaimer caption-2">The daily challenge rotates through {DAILY_SAMPLE_COUNT} original demo questions. Reviewed course content will be added later.</p>
     </main>
     <MarketingFooter/>
   </div>;
+}
+
+export function PublicCourses({courseId}:{courseId?:string}){
+ const course=courseId?findCourse(courseId):undefined;
+ return <div className="lp-page"><MarketingHeader/><main className="lp-wrap course-public" id="main-content" tabIndex={-1}>
+  {!course?<><div className="course-page-head"><h1 className="heading-1">Explore courses.</h1><p className="body-3">Find the exam you are preparing for. Only CEE is available in the current preview.</p></div><CourseGrid/></>:<>
+   <Link className="lp-text-link body-4" href="/courses">← All courses</Link>
+   <div className="course-detail-hero"><div><span className={'course-status '+(course.status==='available'?'available':'upcoming')}>{course.status==='available'?'Available · Demo preview':'Coming soon'}</span><h1 className="heading-1">{course.name}</h1><p className="body-3">{course.description}</p></div>{course.status==='available'&&<Link className="lp-cta button-md" href="/app/courses/cee">Open CEE course <ArrowRight size={20}/></Link>}</div>
+   {course.status==='available'?<><section className="course-exam-facts" aria-label="CEE exam pattern"><div><b>200</b><span>questions / marks</span></div><div><b>180 min</b><span>exam duration</span></div><div><b>−0.25</b><span>wrong answer penalty</span></div><Link href="/exam-pattern" className="lp-text-link">See exam pattern <ArrowUpRight size={16}/></Link></section><section className="course-detail-subjects"><h2 className="heading-2">Subjects and chapters</h2><p className="body-3">Explore the syllabus; sign in to browse MCQs and start chapter practice. Current questions are labeled demo samples.</p><div className="lp-subject-list">{blueprint.subjects.map((s,i)=>{const Icon=subjectIcons[i];return <details key={s.id} className="lp-subject"><summary><span className="lp-subject-icon" style={{color:subjectColors[i]}}><Icon size={28}/></span><span className="lp-subject-name title-1">{s.name}</span><span className="title-2 lp-marks">{s.topics.reduce((n,t)=>n+t[2],0)} marks</span><Plus size={20} className="lp-subject-plus"/></summary><div className="lp-chapters">{s.topics.map(([id,name,weight])=><Link key={id} href={'/app/courses/cee/'+s.id+'/'+id}><span>{name}</span><b>{weight} marks <ArrowUpRight size={14}/></b></Link>)}</div></details>})}</div></section></>:<div className="course-soon-panel"><h2 className="heading-3">This course is not available yet.</h2><p>MCQs and practice sets will be added after content is prepared and reviewed.</p><Link className="lp-cta button-md" href="/courses">Explore available courses <ArrowRight size={18}/></Link></div>}
+  </>}
+ </main><MarketingFooter/></div>
 }

@@ -66,3 +66,6 @@ DO $$ DECLARE t text; r text; BEGIN
   END LOOP;
  END LOOP;
 END $$;
+
+-- Ordered chapter library pagination on the published question bank.
+CREATE INDEX IF NOT EXISTS published_chapter_library_idx ON questions(blueprint_id,topic,created_at,id) WHERE status='published';

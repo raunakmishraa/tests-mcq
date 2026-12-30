@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
- await page.getByRole('heading',{name:'Prepare for CEE with a question every day.'}).waitFor();
+ await page.getByRole('heading',{name:'Prepare for your next exam, one question at a time.'}).waitFor();
  await page.getByRole('link',{name:'Start practicing'}).first().click();
  await page.getByLabel('Full name').fill('Browser Tester');
  await page.getByLabel('Email address').fill('browser-'+Date.now()+'@example.test');
@@ -30,6 +30,20 @@ try{
  await page.getByLabel('Daily question goal').fill('5');
  await page.getByRole('button',{name:'Save plan'}).click();
  await page.getByText('Study preferences saved.').waitFor();
+ await page.getByRole('link',{name:'Courses',exact:true}).click();
+ await page.getByRole('link',{name:'Medical CEE, available demo preview'}).click();
+ await page.getByRole('link',{name:/Physics/}).click();
+ await page.getByRole('link',{name:/Mechanics/}).click();
+ await page.getByRole('heading',{name:'Chapter MCQs'}).waitFor();
+ await page.getByRole('button',{name:'Answer',exact:true}).first().click();
+ await page.locator('fieldset').waitFor();
+ await page.locator('fieldset label').first().click();
+ await page.getByText('Saved',{exact:true}).waitFor();
+ page.on('dialog',d=>d.accept());
+ await page.getByRole('button',{name:'Submit test'}).click();
+ await page.getByRole('heading',{name:'Your results'}).waitFor();
+ await page.getByRole('link',{name:'Overview',exact:true}).click();
+ await page.getByRole('heading',{name:/Hello, Browser/}).waitFor();
  await page.getByRole('link',{name:'Start practice',exact:true}).click();
  await page.getByRole('heading',{name:'Chapterwise practice'}).waitFor();
  await page.getByRole('combobox',{name:/Question count/}).selectOption('2');
@@ -39,7 +53,6 @@ try{
  await page.getByText('Saved',{exact:true}).waitFor();
  await page.setViewportSize({width:360,height:800});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
- page.on('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Submit test'}).click();
  await page.getByRole('heading',{name:'Your results'}).waitFor();
  const admin=await browser.newPage({viewport:{width:1440,height:1000}});
