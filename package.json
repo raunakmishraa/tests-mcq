@@ -16,7 +16,10 @@
     "db:test-fixtures": "node --env-file=.env.local scripts/seed-auth-fixtures.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "6.0.2",
+    "@fontsource-variable/geist-mono": "6.0.2",
     "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/noto-sans-devanagari": "6.0.1",
     "@phosphor-icons/react": "^2.1.10",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.121.0",
