@@ -107,7 +107,6 @@ export function CourseDropdown({
   const [trackFilter, setTrackFilter] = useState<'All' | (typeof TRACK_ORDER)[number]>('All');
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const closeTimer = useRef<number | null>(null);
 
   const filteredCatalog =
     trackFilter === 'All'
@@ -134,12 +133,6 @@ export function CourseDropdown({
     };
   }, [open]);
 
-  useEffect(() => {
-    return () => {
-      if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    };
-  }, []);
-
   const base = admin ? '/admin/courses' : workspace ? '/app/courses' : '/courses';
   const close = () => {
     setOpen(false);
@@ -151,23 +144,10 @@ export function CourseDropdown({
 
   const isInline = workspace || !!onNavigate;
 
-  const onEnter = () => {
-    if (isInline) return;
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    setOpen(true);
-  };
-
-  const onLeave = () => {
-    if (isInline) return;
-    closeTimer.current = window.setTimeout(() => setOpen(false), 160);
-  };
-
   return (
     <div
       ref={root}
       className={'course-dropdown ' + (workspace ? 'workspace-dropdown' : '')}
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
     >
       <div className="course-dropdown-trigger">
         <Link href={base} onClick={close}>

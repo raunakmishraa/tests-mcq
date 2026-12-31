@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
- await page.getByRole('heading',{name:'Prepare for your next exam, one question at a time.'}).waitFor();
+ await page.getByRole('heading',{name:/Crack the exam\s*one question at a time/}).waitFor();
  await page.getByRole('link',{name:'Start practicing'}).first().click();
  await page.getByLabel('Full name').fill('Browser Tester');
  await page.getByLabel('Email address').fill('browser-'+Date.now()+'@example.test');
@@ -31,7 +31,7 @@ try{
  await page.getByRole('button',{name:'Save plan'}).click();
  await page.getByText('Study preferences saved.').waitFor();
  await page.getByRole('link',{name:'Courses',exact:true}).click();
- await page.getByRole('link',{name:'Medical CEE, available demo preview'}).click();
+ await page.getByRole('link',{name:'CEE-UG (MECEE-BL), live'}).click();
  await page.getByRole('link',{name:/Physics/}).click();
  await page.getByRole('link',{name:/Mechanics/}).click();
  await page.getByRole('heading',{name:'Chapter MCQs'}).waitFor();
