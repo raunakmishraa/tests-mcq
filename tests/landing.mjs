@@ -36,7 +36,7 @@ try {
   await page.getByRole('heading',{name:'NEC Engineering License'}).waitFor();
   await page.locator('.course-detail-hero').getByText('Coming soon',{exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:/Open NEC course/}).count(),0);
-  await page.getByRole('link',{name:'All courses'}).click();
+  await page.getByRole('main').getByRole('link',{name:'← All courses',exact:true}).click();
   await page.getByRole('link',{name:'CEE-UG (MECEE-BL), live'}).click();
   await page.getByRole('heading',{name:'Subjects and chapters'}).waitFor();
   await page.locator('summary').filter({hasText:'Physics'}).click();
