@@ -99,6 +99,11 @@ try{
  await admin.getByLabel('Sheet tab and range').fill('Motion!A1:N501');
  await admin.getByRole('button',{name:'Save chapter source'}).click();
  await admin.getByText('Chapter sheet source saved.').waitFor();
+ await admin.reload();
+ await admin.getByLabel('Google Sheet URL or ID').waitFor();
+ await admin.waitForFunction(()=>Array.from(document.querySelectorAll('input')).some(i=>i.value==='test_sheet_123'&&!i.disabled));
+ assert.equal(await admin.getByLabel('Google Sheet URL or ID').inputValue(),'test_sheet_123');
+ assert.equal(await admin.getByLabel('Sheet tab and range').inputValue(),'Motion!A1:N501');
  assert.deepEqual(errors,[]);
  console.log('Browser smoke passed: landing, registration, dashboard, practice, save, 360px layout, results, staff login, question bank, import preview, no-code course and chapter creation, responsive editor, saved chapter sheet source.');
 }finally{await browser.close();}
