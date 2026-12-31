@@ -12,8 +12,31 @@ export const structureSchema=z.object({questionCount:z.number().int().min(1).max
 });
 export type Structure=z.infer<typeof structureSchema>;
 export type CourseBlueprint=Structure&{id:string;name:string;version:string};
-export type CourseRecord={id:string;name:string;shortName:string;category:string;description:string;status:'available'|'coming-soon';blueprintId:string;revision:number;blueprint:CourseBlueprint;draft:CourseBlueprint};
-export type PublicCourse=Omit<CourseRecord,'draft'>;
+export type CourseRecord = {
+  id: string;
+  name: string;
+  shortName: string;
+  category: string;
+  examType?: string;
+  authority?: string;
+  description: string;
+  formatSummary?: string;
+  markingRule?: string;
+  questionCount?: number | null;
+  durationMinutes?: number | null;
+  status: 'available' | 'coming-soon';
+  blueprintId: string;
+  revision: number;
+  blueprint: CourseBlueprint;
+  draft: CourseBlueprint;
+  syllabus?: {
+    id: string;
+    name: string;
+    weightLabel: string;
+    chapters: { name: string; allocation?: string }[];
+  }[];
+};
+export type PublicCourse = Omit<CourseRecord, 'draft'>;
 export function flatten(config:Pick<CourseBlueprint,'subjects'>){return config.subjects.flatMap(s=>s.topics.map(([id,name,weight])=>({id,name,weight,subject:s.id,subjectName:s.name})))}
 export function publishIssues(config:Structure){const total=flatten(config).reduce((n,t)=>n+t.weight,0);return [...(!config.subjects.length||config.subjects.some(s=>!s.topics.length)?['Every subject needs at least one chapter.']:[]),...(total!==config.questionCount?['Chapter weights sum to '+total+'; expected '+config.questionCount+'.']:[])]}
 export function preservesPublished(previous:CourseBlueprint,next:Structure){

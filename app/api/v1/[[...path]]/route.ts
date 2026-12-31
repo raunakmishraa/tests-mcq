@@ -6,7 +6,7 @@ import {getCourse,listCourses,publicCatalog,publicCourse} from '../../../../lib/
 import {createCourseSchema,metadataSchema,structureSchema,flatten,publishIssues,preservesPublished,blankBlueprint,slug} from '../../../../lib/course-model';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
-import {authClient,linkedProfile,localDemoAuth} from '../../../../lib/supabase-auth';
+import {authClient,linkedProfile,localDemoAuth,supabaseConfigured} from '../../../../lib/supabase-auth';
 import {scheduleRevision,studyOverview} from '../../../../lib/study-db';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
 import type {PoolClient} from 'pg';
@@ -31,7 +31,7 @@ async function insertQuestion(c:PoolClient,q:QuestionInput,u:User,bankId=bluepri
 async function dispatch(req:NextRequest,p:string[]){
  const path=p.join('/'),method=req.method;
  if(method!=='GET'){const origin=req.headers.get('origin');const expected=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==expected)fail(403,'Origin mismatch');}
- if(path==='health')return json({status:'ok',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase'});
+ if(path==='health')return json({status:'ok',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()});
  if(path==='auth/signup'||path==='auth/login'){
   if(method!=='POST')fail(405,'Method not allowed');
   const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional()}).parse(await body(req));

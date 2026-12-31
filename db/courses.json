@@ -1,99 +1,440 @@
 [
   {
     "id": "cee",
-    "name": "Medical CEE",
-    "shortName": "CEE",
-    "category": "Medical",
-    "description": "Group I medical entrance preparation for MBBS, BDS, Nursing and other eligible programs.",
+    "name": "CEE-UG (MECEE-BL)",
+    "shortName": "CEE-UG",
+    "category": "Medical & Health",
+    "examType": "UG Entrance",
+    "authority": "Medical Education Commission (MEC)",
+    "description": "Bachelor-level medical and allied health entrance exam for MBBS, BDS, B.Sc. Nursing, B.Pharm and related programs.",
+    "formatSummary": "200 MCQs · 200 Marks · 180 min",
+    "markingRule": "+1.00 correct · −0.25 incorrect",
+    "questionCount": 200,
+    "durationMinutes": 180,
     "status": "available",
-    "blueprintId": "cee-group-i-2026-r3"
+    "blueprintId": "cee-group-i-2026-r3",
+    "syllabus": [
+      {
+        "id": "zoology",
+        "name": "Zoology",
+        "weightLabel": "40 · 20%",
+        "chapters": [
+          { "name": "Human Biology & Physiology", "allocation": "12–15" },
+          { "name": "Animal Diversity", "allocation": "6–7" },
+          { "name": "Selected Animals: Plasmodium / Earthworm / Frog", "allocation": "6" },
+          { "name": "Origin & Evolution", "allocation": "5–6" },
+          { "name": "Animal Tissues", "allocation": "4" },
+          { "name": "Biota & Conservation", "allocation": "2–3" }
+        ]
+      },
+      {
+        "id": "botany",
+        "name": "Botany",
+        "weightLabel": "40 · 20%",
+        "chapters": [
+          { "name": "Biodiversity / Taxonomy", "allocation": "8–9" },
+          { "name": "Plant Physiology", "allocation": "6–8" },
+          { "name": "Genetics & Molecular Biology", "allocation": "6–7" },
+          { "name": "Cell Biology", "allocation": "5–6" },
+          { "name": "Ecology", "allocation": "5" },
+          { "name": "Plant Anatomy & Applied Botany", "allocation": "4–5" },
+          { "name": "Basic Components of Life", "allocation": "2" }
+        ]
+      },
+      {
+        "id": "chemistry",
+        "name": "Chemistry",
+        "weightLabel": "50 · 25%",
+        "chapters": [
+          { "name": "Organic Chemistry", "allocation": "16–17" },
+          { "name": "Physical Chemistry", "allocation": "16–17" },
+          { "name": "Inorganic Chemistry", "allocation": "10" },
+          { "name": "Applied & Analytical Chemistry", "allocation": "6" }
+        ]
+      },
+      {
+        "id": "physics",
+        "name": "Physics",
+        "weightLabel": "50 · 25%",
+        "chapters": [
+          { "name": "Modern & Nuclear Physics", "allocation": "11–12" },
+          { "name": "Mechanics", "allocation": "10–11" },
+          { "name": "Current Electricity & Magnetism", "allocation": "8–9" },
+          { "name": "Waves & Optics", "allocation": "7–8" },
+          { "name": "Heat & Thermodynamics", "allocation": "5–6" },
+          { "name": "Electrostatics & Capacitors", "allocation": "4" }
+        ]
+      },
+      {
+        "id": "mat",
+        "name": "Mental Agility (MAT)",
+        "weightLabel": "20 · 10%",
+        "chapters": [
+          { "name": "Verbal Reasoning", "allocation": "5" },
+          { "name": "Numerical Reasoning", "allocation": "5" },
+          { "name": "Logical Sequencing", "allocation": "5" },
+          { "name": "Spatial / Abstract Reasoning", "allocation": "5" }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "nmcle",
+    "name": "NMCLE (Medical License)",
+    "shortName": "NMCLE",
+    "category": "Medical & Health",
+    "examType": "License Exam",
+    "authority": "Nepal Medical Council",
+    "description": "National licensing examination for MBBS and BDS graduates covering basic medical and clinical sciences.",
+    "formatSummary": "180 MCQs · 3 Hours",
+    "markingRule": "Pass 50% · No negative marking",
+    "questionCount": 180,
+    "durationMinutes": 180,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "basic-medical",
+        "name": "Basic Medical Sciences",
+        "weightLabel": "~60 Qs",
+        "chapters": [
+          { "name": "Anatomy" },
+          { "name": "Physiology" },
+          { "name": "Pathology" },
+          { "name": "Pharmacology" },
+          { "name": "Microbiology" },
+          { "name": "Biochemistry" }
+        ]
+      },
+      {
+        "id": "clinical-sciences",
+        "name": "Clinical Sciences",
+        "weightLabel": "~120 Qs",
+        "chapters": [
+          { "name": "Internal Medicine" },
+          { "name": "Surgery" },
+          { "name": "Obstetrics & Gynecology" },
+          { "name": "Pediatrics" },
+          { "name": "Community Medicine" },
+          { "name": "Psychiatry" },
+          { "name": "ENT / Ophthalmology" }
+        ]
+      }
+    ]
   },
   {
     "id": "ioe",
-    "name": "IOE Engineering Entrance",
+    "name": "IOE BE / B.Arch Entrance",
     "shortName": "IOE",
     "category": "Engineering",
-    "description": "Entrance preparation for undergraduate engineering programs.",
-    "status": "coming-soon"
-  },
-  {
-    "id": "csit",
-    "name": "B.Sc. CSIT Entrance",
-    "shortName": "CSIT",
-    "category": "Engineering",
-    "description": "Practice for computer science and information technology entrance exams.",
-    "status": "coming-soon"
-  },
-  {
-    "id": "cmat",
-    "name": "CMAT",
-    "shortName": "CMAT",
-    "category": "Management",
-    "description": "Undergraduate management entrance preparation.",
-    "status": "coming-soon"
-  },
-  {
-    "id": "loksewa",
-    "name": "Lok Sewa",
-    "shortName": "PSC",
-    "category": "Public service",
-    "description": "Preparation for Nepal’s public service competitive examinations.",
-    "status": "coming-soon"
+    "examType": "UG Entrance",
+    "authority": "Tribhuvan University IOE",
+    "description": "Computer-based undergraduate engineering entrance examination for TU Institute of Engineering campuses.",
+    "formatSummary": "100 MCQs · 140 Marks · 120 min",
+    "markingRule": "−10% negative marking (CBT)",
+    "questionCount": 100,
+    "durationMinutes": 120,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "mathematics",
+        "name": "Mathematics",
+        "weightLabel": "50 marks",
+        "chapters": [
+          { "name": "Calculus: Limits, Derivatives, Integration", "allocation": "18–20" },
+          { "name": "Coordinate Geometry & Conics", "allocation": "10–12" },
+          { "name": "Algebra, Matrices & Determinants", "allocation": "10" },
+          { "name": "Vectors & Trigonometry", "allocation": "8–10" }
+        ]
+      },
+      {
+        "id": "physics",
+        "name": "Physics",
+        "weightLabel": "45 marks",
+        "chapters": [
+          { "name": "Mechanics & Properties of Matter", "allocation": "12" },
+          { "name": "Electricity & Magnetism", "allocation": "12" },
+          { "name": "Optics & Waves", "allocation": "9" },
+          { "name": "Heat & Thermodynamics", "allocation": "6" },
+          { "name": "Modern Physics", "allocation": "6" }
+        ]
+      },
+      {
+        "id": "chemistry",
+        "name": "Chemistry",
+        "weightLabel": "25 marks",
+        "chapters": [
+          { "name": "Physical Chemistry & Stoichiometry", "allocation": "9" },
+          { "name": "Inorganic Chemistry & Bonding", "allocation": "8" },
+          { "name": "Organic Chemistry & Functional Groups", "allocation": "8" }
+        ]
+      },
+      {
+        "id": "english",
+        "name": "English",
+        "weightLabel": "20 marks",
+        "chapters": [
+          { "name": "Grammar & Usage", "allocation": "8" },
+          { "name": "Vocabulary, Synonyms / Antonyms", "allocation": "5" },
+          { "name": "Reading Comprehension & Phonetics", "allocation": "7" }
+        ]
+      }
+    ]
   },
   {
     "id": "nec",
     "name": "NEC Engineering License",
     "shortName": "NEC",
-    "category": "Licensing",
-    "description": "Preparation for the engineering registration examination.",
-    "status": "coming-soon"
+    "category": "Engineering",
+    "examType": "License Exam",
+    "authority": "Nepal Engineering Council",
+    "description": "Mandatory professional engineering licensing examination across core engineering disciplines in Nepal.",
+    "formatSummary": "100 MCQs · 100 Marks",
+    "markingRule": "Pass 50% · No negative marking",
+    "questionCount": 100,
+    "durationMinutes": null,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "general-engineering",
+        "name": "General Engineering & Project Management",
+        "weightLabel": "10–15%",
+        "chapters": [
+          { "name": "Project Management & Planning" },
+          { "name": "Engineering Economics & Professional Ethics" },
+          { "name": "Engineering Drawing & Safety" }
+        ]
+      },
+      {
+        "id": "discipline-core",
+        "name": "Discipline-Specific Core Chapters",
+        "weightLabel": "85–90%",
+        "chapters": [
+          { "name": "Civil Engineering (8–10 official syllabus units)" },
+          { "name": "Computer Engineering (8–10 official syllabus units)" },
+          { "name": "Electrical Engineering (8–10 official syllabus units)" },
+          { "name": "Electronics Engineering (8–10 official syllabus units)" },
+          { "name": "Mechanical Engineering (8–10 official syllabus units)" }
+        ]
+      }
+    ]
   },
   {
-    "id": "nmc",
-    "name": "NMC Licensing Exam",
-    "shortName": "NMC",
-    "category": "Licensing",
-    "description": "Medical licensing examination preparation.",
-    "status": "coming-soon"
+    "id": "csit",
+    "name": "B.Sc. CSIT Entrance",
+    "shortName": "CSIT",
+    "category": "IT & Computing",
+    "examType": "UG Entrance",
+    "authority": "TU Institute of Science & Technology (IOST)",
+    "description": "Undergraduate entrance examination for Bachelor of Science in Computer Science and Information Technology.",
+    "formatSummary": "100 MCQs · 100 Marks · 120 min",
+    "markingRule": "Pass 35% · No negative marking",
+    "questionCount": 100,
+    "durationMinutes": 120,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "mathematics",
+        "name": "Mathematics",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Sets & Functions" },
+          { "name": "Calculus" },
+          { "name": "Matrices & Vectors" },
+          { "name": "Probability" },
+          { "name": "Coordinate Geometry" }
+        ]
+      },
+      {
+        "id": "physics",
+        "name": "Physics",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Mechanics" },
+          { "name": "Optics" },
+          { "name": "Electricity & Magnetism" },
+          { "name": "Modern Physics" },
+          { "name": "Semiconductors" }
+        ]
+      },
+      {
+        "id": "chemistry",
+        "name": "Chemistry",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Stoichiometry" },
+          { "name": "Chemical Bonding" },
+          { "name": "Thermodynamics" },
+          { "name": "Organic Reaction Mechanisms" }
+        ]
+      },
+      {
+        "id": "english",
+        "name": "English",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Reading Comprehension" },
+          { "name": "Grammar & Tense / Voice" },
+          { "name": "Vocabulary" },
+          { "name": "Sentence Completion" }
+        ]
+      }
+    ]
   },
   {
-    "id": "nnc",
-    "name": "Nursing License",
-    "shortName": "NNC",
-    "category": "Licensing",
-    "description": "Nursing licensing examination preparation.",
-    "status": "coming-soon"
+    "id": "cmat",
+    "name": "CMAT (BBA / BBM / BHM)",
+    "shortName": "CMAT",
+    "category": "Management",
+    "examType": "UG Entrance",
+    "authority": "TU Faculty of Management",
+    "description": "Central Management Admission Test for undergraduate BBA, BBM, BHM, and BIM programs under TU.",
+    "formatSummary": "100 MCQs · 100 Marks · 90 min",
+    "markingRule": "No negative marking",
+    "questionCount": 100,
+    "durationMinutes": 90,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "verbal-ability",
+        "name": "Verbal Ability",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Reading Comprehension" },
+          { "name": "Synonyms / Antonyms" },
+          { "name": "Idioms & Phrases" },
+          { "name": "Sentence Correction" },
+          { "name": "Prepositions" }
+        ]
+      },
+      {
+        "id": "quantitative-ability",
+        "name": "Quantitative Ability",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Arithmetic (Percentage, Profit/Loss, Interest)" },
+          { "name": "Algebra" },
+          { "name": "Geometry" },
+          { "name": "Time & Work" },
+          { "name": "Ratios & Proportion" }
+        ]
+      },
+      {
+        "id": "logical-reasoning",
+        "name": "Logical Reasoning",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Number / Letter Series" },
+          { "name": "Coding-Decoding" },
+          { "name": "Blood Relations" },
+          { "name": "Syllogisms" },
+          { "name": "Seating Arrangements" }
+        ]
+      },
+      {
+        "id": "general-awareness",
+        "name": "General Awareness",
+        "weightLabel": "25 · 25%",
+        "chapters": [
+          { "name": "Nepal & Global Economy" },
+          { "name": "Business Current Affairs" },
+          { "name": "Geography" },
+          { "name": "Awards & Honors" },
+          { "name": "Constitutions" }
+        ]
+      }
+    ]
   },
   {
-    "id": "class-11",
-    "name": "Class 11 Entrance & Scholarship",
-    "shortName": "11",
-    "category": "School & scholarship",
-    "description": "Practice for higher-secondary entrance and scholarship examinations.",
-    "status": "coming-soon"
+    "id": "ctevt",
+    "name": "CTEVT PCL / Diploma Entrance",
+    "shortName": "CTEVT",
+    "category": "Technical / Vocational",
+    "examType": "CTEVT Diploma",
+    "authority": "Council for Technical Education & Vocational Training",
+    "description": "Grade 10 SEE-aligned entrance test for PCL and Diploma programs in Health, Engineering, and Agriculture.",
+    "formatSummary": "60 MCQs · 60 Marks · 90 min",
+    "markingRule": "No negative marking",
+    "questionCount": 60,
+    "durationMinutes": 90,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "science",
+        "name": "Science",
+        "weightLabel": "20 · 33.3%",
+        "chapters": [
+          { "name": "Force & Energy" },
+          { "name": "Electricity & Light" },
+          { "name": "Chemical Reactions" },
+          { "name": "Acids / Bases" },
+          { "name": "Human Systems" },
+          { "name": "Genetics" }
+        ]
+      },
+      {
+        "id": "mathematics",
+        "name": "Mathematics",
+        "weightLabel": "20 · 33.3%",
+        "chapters": [
+          { "name": "Arithmetic & Algebra" },
+          { "name": "Mensuration & Geometry" },
+          { "name": "Trigonometry" },
+          { "name": "Statistics & Probability" }
+        ]
+      },
+      {
+        "id": "english",
+        "name": "English",
+        "weightLabel": "20 · 33.3%",
+        "chapters": [
+          { "name": "Grammar & Tenses" },
+          { "name": "Articles & Prepositions" },
+          { "name": "Vocabulary" },
+          { "name": "Voice & Reported Speech" }
+        ]
+      }
+    ]
   },
   {
-    "id": "neb",
-    "name": "NEB Grade 12",
-    "shortName": "NEB",
-    "category": "School & scholarship",
-    "description": "Subject-based multiple-choice practice for Grade 12.",
-    "status": "coming-soon"
-  },
-  {
-    "id": "law",
-    "name": "Law Entrance",
-    "shortName": "LAW",
-    "category": "Law",
-    "description": "Preparation for undergraduate law entrance tests.",
-    "status": "coming-soon"
-  },
-  {
-    "id": "agriculture",
-    "name": "Agriculture Entrance",
-    "shortName": "AG",
-    "category": "School & scholarship",
-    "description": "Preparation for undergraduate agriculture entrance tests.",
-    "status": "coming-soon"
+    "id": "loksewa",
+    "name": "Loksewa (PSC) — 1st Paper",
+    "shortName": "Loksewa",
+    "category": "Civil Service / Public",
+    "examType": "Public Service",
+    "authority": "Public Service Commission (PSC)",
+    "description": "First paper objective preparation for Kharidar, Nayab Subba, and Section Officer public service examinations.",
+    "formatSummary": "1st Paper Objective (GK + IQ)",
+    "markingRule": "−20% per wrong answer",
+    "questionCount": null,
+    "durationMinutes": null,
+    "status": "coming-soon",
+    "syllabus": [
+      {
+        "id": "general-knowledge",
+        "name": "General Knowledge (GK)",
+        "weightLabel": "60%",
+        "chapters": [
+          { "name": "Geography of Nepal & World" },
+          { "name": "History & Culture" },
+          { "name": "Constitution of Nepal" },
+          { "name": "Governance" },
+          { "name": "Science & Technology" },
+          { "name": "International Organizations (UN / SAARC)" },
+          { "name": "Current Affairs" }
+        ]
+      },
+      {
+        "id": "mental-ability-iq",
+        "name": "General Mental Ability (IQ)",
+        "weightLabel": "40%",
+        "chapters": [
+          { "name": "Verbal Reasoning" },
+          { "name": "Numerical Reasoning" },
+          { "name": "Abstract / Spatial Reasoning" },
+          { "name": "Data Interpretation" },
+          { "name": "Analytical Puzzles" }
+        ]
+      }
+    ]
   }
 ]

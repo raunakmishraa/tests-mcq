@@ -105,3 +105,13 @@ DO $$ DECLARE t text; r text; BEGIN
   END LOOP;
  END LOOP;
 END $$;
+
+-- Phase 5: structured exam metadata and full browsable syllabus outlines for the 8 core exams.
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS exam_type text;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS authority text;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS format_summary text;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS marking_rule text;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS question_count integer;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS duration_minutes integer;
+ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS syllabus jsonb NOT NULL DEFAULT '[]'::jsonb;
+

@@ -3,7 +3,7 @@ import {courses,activeCourse,findChapter,findSubject} from '../lib/courses';
 import {blueprint,topics} from '../lib/blueprint';
 describe('course catalog boundaries',()=>{
  it('only CEE has an active blueprint; upcoming courses cannot resolve MCQs',()=>{
-  expect(courses.length).toBeGreaterThan(8);
+  expect(courses.length).toBe(8);
   expect(courses.filter(c=>activeCourse(c.id)).map(c=>c.id)).toEqual(['cee']);
   for(const c of courses.filter(c=>c.id!=='cee'))expect(findChapter(c.id,'physics','mechanics')).toBeUndefined();
  });

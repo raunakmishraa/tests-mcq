@@ -1,8 +1,10 @@
 import {createServerClient} from '@supabase/ssr';
+import {createClient} from '@supabase/supabase-js';
 import {cookies} from 'next/headers';
 import {db} from './db';
 import type {User as AuthUser} from '@supabase/supabase-js';
 export function localDemoAuth(){return process.env.AUTH_MODE==='local-demo' && process.env.DEMO_MODE==='true'}
+export function supabaseConfigured(){return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY)}
 export async function authClient(){
   const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_PUBLISHABLE_KEY;
   if(!url||!key)throw Error('Configure Supabase Auth');
@@ -10,6 +12,12 @@ export async function authClient(){
   return createServerClient(url,key,{cookieOptions:{httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true},cookies:{
     getAll:()=>jar.getAll(),setAll:values=>{for(const {name,value,options} of values)jar.set(name,value,{...options,httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true});}
   }});
+}
+export function supabaseAdminClient(){
+  if(typeof window!=='undefined')throw Error('Server-only Supabase client');
+  const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_SECRET_KEY;
+  if(!url||!key)throw Error('Configure Supabase server secret key');
+  return createClient(url,key,{auth:{autoRefreshToken:false,persistSession:false}});
 }
 export async function linkedProfile(auth:AuthUser){
   if(!auth.email || !auth.email_confirmed_at || auth.is_anonymous)throw Error('Confirmed email required');
