@@ -1,0 +1,124 @@
+/* Preserve the orange/neutral brand palette; semantic surface tokens adapt to appearance.
+   The deliberately dark hero, result and footer retain their original tokens. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --light-base: #101010;
+  --light-surface: #191919;
+  --light-subtle: #242424;
+  --light-border: #353535;
+  --ink: #F5F5F5;
+  --muted: #B8B8B8;
+  --muted-light: #A3A3A3;
+  --brand-soft: #362017;
+  --correct: #86EFAC;
+  --correct-soft: #13291B;
+  --correct-border: #285B3B;
+  --wrong: #FCA5A5;
+  --wrong-soft: #321C1C;
+  --wrong-border: #703434;
+  --lp-base: #101010;
+  --lp-surface: #191919;
+  --lp-subtle: #242424;
+  --lp-border: #353535;
+  --lp-ink: #F5F5F5;
+  --lp-muted: #B8B8B8;
+  --lp-brand-soft: #362017;
+}
+:root[data-theme="dark"] .lp-nav,
+:root[data-theme="dark"] .lp-header.is-scrolled .lp-nav,
+:root[data-theme="dark"] .lp-mobile-menu,
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .lp-mascot-caption,
+:root[data-theme="dark"] .lp-turntable-deg,
+:root[data-theme="dark"] .lp-mascot-stage-tag,
+:root[data-theme="dark"] .lp-mascot-field-tag {
+  background: var(--light-base);
+  border-color: var(--light-border);
+}
+:root[data-theme="dark"] .study-today { background: var(--light-base); }
+:root[data-theme="dark"] .lp-skip { background: var(--brand); color: #0A0A0A; }
+:root[data-theme="dark"] .lp-choice.is-correct .lp-choice-key,
+:root[data-theme="dark"] .lp-choice.is-wrong .lp-choice-key { color: #101010; }
+/* A compact native selector works with keyboard, screen readers and touch. */
+.appearance-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  min-height: 40px;
+  max-width: max-content;
+  border: 1px solid var(--light-border);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--light-base);
+}
+.appearance-control select {
+  width: auto;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.appearance-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.lp-mobile-menu .appearance-control { justify-self: start; }
+.workspace-skeleton { display: grid; gap: 12px; padding: 24px; min-height: 142px; }
+.workspace-skeleton > span {
+  height: 14px;
+  width: min(100%, 360px);
+  background: var(--light-subtle);
+  border-radius: 4px;
+  animation: workspace-pulse 1.3s ease-in-out infinite alternate;
+}
+.workspace-skeleton > span:first-child { width: min(65%, 180px); height: 24px; }
+.workspace-skeleton > span:last-child { width: min(75%, 260px); }
+@keyframes workspace-pulse { from { opacity: 0.55; } to { opacity: 1; } }
+.lp-journey-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 480px;
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-border);
+  border-radius: 16px;
+}
+.lp-journey-placeholder > span {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px;
+  color: var(--lp-muted);
+  font-size: 14px;
+}
+.lp-journey-placeholder img { width: min(180px, 60vw); border-radius: 8px; }
+.lp-nav { gap: 20px; }
+.lp-nav-actions { gap: 12px; }
+.lp-nav-links { gap: 16px; }
+.lp-hero-lede { max-width: 55ch; }
+/* Avoid stylized scroll motion at the expense of reading and question selection. */
+.lp-hero-parallax { transform: none !important; }
+.lp-reveal.reveal-pending { opacity: 1; transform: none; }
+.lp-reveal.reveal-visible, .lp-reveal.reveal-visible .course-card-outer { animation: none; }
+.lp-footer-col h4, .lp-footer-bottom { color: #A3A3A3; }
+@media (max-width: 1100px) and (min-width: 961px) {
+  .lp-nav { gap: 12px; padding-inline: 12px; }
+  .lp-nav-links { gap: 10px; }
+  .lp-nav-actions { gap: 8px; }
+  .lp-nav-actions .lp-cta { padding-inline: 12px; }
+}
+@media (max-width: 420px) {
+  .top-right { gap: 6px; }
+  .topbar { padding-inline: 12px; }
+  .top-right .plan-pill { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-skeleton > span { animation: none; }
+}

@@ -97,11 +97,8 @@ export function publicCourse(c: CourseRecord): PublicCourse {
 }
 
 export async function publicCatalog(): Promise<PublicCourse[]> {
-  try {
-    const list = await listCourses();
-    if (list.length) return list.map(publicCourse);
-  } catch {
-    // Public preview safely falls back to the structured 8-exam seed before Supabase env vars are set.
-  }
-  return fallbackCatalog();
+  // The unconfigured public preview may display the static syllabus catalogue.
+  // Once a database is configured, never hide an outage or an empty catalogue.
+  if (!process.env.DATABASE_URL) return fallbackCatalog();
+  return (await listCourses()).map(publicCourse);
 }

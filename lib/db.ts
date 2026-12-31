@@ -1,27 +1,16 @@
 import { Pool, PoolClient } from 'pg';
 
 let pool: Pool | undefined;
-let warned = false;
-
-function mockPool(): Pool {
-  if (!warned) {
-    warned = true;
-    console.warn('[AI Studio] DATABASE_URL not configured — mock DB active');
-  }
-  const empty = async () => ({ rows: [], rowCount: 0 });
-  return {
-    query: empty,
-    connect: async () => ({ query: empty, release: () => {} }),
-  } as unknown as Pool;
-}
 
 export function db(): Pool {
-  if (!process.env.DATABASE_URL) return (pool ??= mockPool());
-  try {
-    return (pool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }));
-  } catch {
-    return (pool ??= mockPool());
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw Error('DATABASE_URL is required for database operations');
+  // Session/transaction pooler endpoint with a conservative per-instance cap.
+  if (!pool) {
+    pool = new Pool({ connectionString, max: 5, connectionTimeoutMillis: 5000, idleTimeoutMillis: 15000 });
+    pool.on('error', () => console.warn('Idle database connection interrupted'));
   }
+  return pool;
 }
 
 export async function tx<T>(fn: (c: PoolClient) => Promise<T>) {

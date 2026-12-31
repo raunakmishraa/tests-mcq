@@ -22,7 +22,28 @@ import {
 } from '@phosphor-icons/react';
 import { CourseGrid, CourseDropdown, usePublicCourses } from './course-catalog';
 import GalaxyFooter from './galaxy-footer';
-import BlueprintJourney from './blueprint-journey';
+import dynamic from 'next/dynamic';
+import { AppearanceControl } from './appearance';
+
+function JourneyPlaceholder() {
+  return <div className="lp-journey-placeholder" role="status"><span><img src="/images/mascot/student.jpg" alt="" loading="lazy" width={180} height={180}/>Preparing interactive playground…</span></div>;
+}
+
+const BlueprintJourney = dynamic(() => import('./blueprint-journey'), { ssr: false, loading: JourneyPlaceholder });
+
+function DeferredJourney() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!ref.current || !('IntersectionObserver' in window)) { setReady(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setReady(true); observer.disconnect(); }
+    }, { rootMargin: '300px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref}>{ready ? <BlueprintJourney/> : <JourneyPlaceholder/>}</div>;
+}
 import {
   BlueprintGridField,
   ContourWavesField,
@@ -129,11 +150,11 @@ export function MarketingHeader() {
     if (!open) return;
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    panel.current?.querySelector<HTMLElement>('a')?.focus();
+    panel.current?.querySelector<HTMLElement>('select,a')?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { setOpen(false); menuButton.current?.focus(); }
       if (event.key === 'Tab') {
-        const elements = [menuButton.current, ...Array.from(panel.current?.querySelectorAll<HTMLElement>('a,button') ?? [])].filter(Boolean) as HTMLElement[];
+        const elements = [menuButton.current, ...Array.from(panel.current?.querySelectorAll<HTMLElement>('a,button,select') ?? [])].filter(Boolean) as HTMLElement[];
         const first = elements[0], last = elements[elements.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -172,6 +193,7 @@ export function MarketingHeader() {
             )}
           </nav>
           <div className="lp-nav-actions">
+            <AppearanceControl/>
             <Link href="/sign-in" className="lp-signin">Sign in</Link>
             <CTA />
           </div>
@@ -195,6 +217,7 @@ export function MarketingHeader() {
       {open && (
         <div ref={panel} className="lp-mobile-menu" id="lp-mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation">
           <nav aria-label="Mobile navigation">
+            <AppearanceControl/>
             {navLinks.map(link =>
               link.href === '/courses' ? (
                 <CourseDropdown key={link.href} catalog={catalog} onNavigate={() => setOpen(false)} />
@@ -623,7 +646,7 @@ function StudyFlowSection() {
           </div>
           <div className="lp-paper-question">
             <span className="caption-4 mono">Physics · Mechanics</span>
-            <p className="title-3" style={{ color: '#0A0A0A' }}>
+            <p className="title-3" style={{ color: 'var(--lp-ink)' }}>
               A 2 kg object accelerates at 3 m/s². What is its net force?
             </p>
             <div className="lp-paper-choice">
@@ -647,27 +670,6 @@ const TOTAL_SECTORS = new Set(allCourses.map(c => c.category)).size;
 const TOTAL_SUBJECTS = allCourses.reduce((sum, c) => sum + (c.syllabus?.length ?? 0), 0);
 
 export default function Landing({ initialDay }: { initialDay: string }) {
-  const heroCardRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = heroCardRef.current;
-    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const shift = Math.min(28, Math.max(0, window.scrollY * 0.06));
-      el.style.setProperty('--hero-shift', `${shift}px`);
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', onScroll);
-    };
-  }, []);
 
   return (
     <div className="lp-page">
@@ -711,7 +713,7 @@ export default function Landing({ initialDay }: { initialDay: string }) {
               </div>
             </div>
 
-            <div ref={heroCardRef} className="lp-hero-parallax">
+            <div className="lp-hero-parallax">
               <DailyChallenge initialDay={initialDay} />
             </div>
           </section>
@@ -728,12 +730,12 @@ export default function Landing({ initialDay }: { initialDay: string }) {
               <span>Syllabus subject groups</span>
             </div>
             <div className="lp-exam-fact">
-              <CountUp to={450} suffix="K+" />
-              <span>Annual MCQ aspirants</span>
+              <CountUp to={allCourses.length} />
+              <span>Exam courses</span>
             </div>
             <div className="lp-exam-fact">
-              <CountUp to={100} suffix="%" />
-              <span>Blueprint aligned</span>
+              <b className="mono">MCQ</b>
+              <span>Chapter practice</span>
             </div>
           </div>
         </div>
@@ -757,7 +759,7 @@ export default function Landing({ initialDay }: { initialDay: string }) {
           <div className="lp-section-intro">
             <h2 className="heading-2">One blueprint as you grow.</h2>
           </div>
-          <BlueprintJourney />
+          <DeferredJourney />
         </Reveal>
 
         <StudyFlowSection />

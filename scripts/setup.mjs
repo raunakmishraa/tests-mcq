@@ -44,7 +44,7 @@ function buildDraftBlueprint(seed, bankId) {
   };
 }
 
-const accounts = [['ADMIN', 'admin'], ['REVIEWER', 'reviewer']];
+const accounts = [['ADMIN', 'admin'], ['REVIEWER', 'reviewer'], ...(process.env.EDITOR_EMAIL || process.env.EDITOR_PASSWORD ? [['EDITOR','editor']] : [])];
 const localDemo = process.env.AUTH_MODE === 'local-demo' && process.env.DEMO_MODE === 'true';
 if (localDemo) {
   for (const [prefix] of accounts) {
@@ -78,19 +78,7 @@ try {
         format_summary, marking_rule, question_count, duration_minutes, syllabus,
         status, blueprint_id, draft_config, revision
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name,
-        short_name = EXCLUDED.short_name,
-        category = EXCLUDED.category,
-        exam_type = EXCLUDED.exam_type,
-        authority = EXCLUDED.authority,
-        description = EXCLUDED.description,
-        format_summary = EXCLUDED.format_summary,
-        marking_rule = EXCLUDED.marking_rule,
-        question_count = EXCLUDED.question_count,
-        duration_minutes = EXCLUDED.duration_minutes,
-        syllabus = EXCLUDED.syllabus,
-        updated_at = now()
+      ON CONFLICT (id) DO NOTHING
       RETURNING id`,
       [
         seed.id,

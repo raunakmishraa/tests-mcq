@@ -31,7 +31,8 @@ function useCanvasHost(
     let width = 0;
     let height = 0;
     let raf = 0;
-    let visible = true;
+    let visible = false;
+    let lastFrame = 0;
     const pointer = { x: -999, y: -999, tx: -999, ty: -999 };
     const glow = { value: 0, target: 0 };
 
@@ -62,6 +63,9 @@ function useCanvasHost(
     };
 
     const tick = (time: number) => {
+      if (!visible || document.hidden) { raf = 0; return; }
+      if (time - lastFrame < 32) { raf = requestAnimationFrame(tick); return; }
+      lastFrame = time;
       glow.value += (glow.target - glow.value) * 0.1;
       if (pointer.tx > -500) {
         if (pointer.x < -500) {
@@ -81,7 +85,7 @@ function useCanvasHost(
     };
 
     const startLoop = () => {
-      if (!reducedMotion && visible && !raf) {
+      if (!reducedMotion && visible && !document.hidden && !raf) {
         raf = requestAnimationFrame(tick);
       }
     };
@@ -114,6 +118,11 @@ function useCanvasHost(
       { threshold: 0 }
     );
     visibilityObserver.observe(host);
+    const onVisibility = () => {
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+      else startLoop();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     resize();
     startLoop();
@@ -126,6 +135,7 @@ function useCanvasHost(
       if (raf) cancelAnimationFrame(raf);
       resizeObserver.disconnect();
       visibilityObserver.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
       host.removeEventListener('pointerenter', onMove);
       host.removeEventListener('pointermove', onMove);
       host.removeEventListener('pointerleave', onLeave);

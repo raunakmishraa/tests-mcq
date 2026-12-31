@@ -12,7 +12,8 @@
     "db:seed": "node --env-file=.env.local scripts/seed-courses.mjs",
     "test:integration": "node --env-file=.env.local tests/integration.mjs",
     "test:browser": "node --env-file=.env.local tests/browser.mjs",
-    "test:landing": "node tests/landing.mjs"
+    "test:landing": "node tests/landing.mjs",
+    "db:test-fixtures": "node --env-file=.env.local scripts/seed-auth-fixtures.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^6.0.0",
@@ -38,5 +39,9 @@
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   },
-  "type": "module"
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "packageManager": "npm@11.21.3"
 }

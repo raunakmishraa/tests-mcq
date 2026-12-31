@@ -5,11 +5,12 @@ import {db} from './db';
 import type {User as AuthUser} from '@supabase/supabase-js';
 export function localDemoAuth(){return process.env.AUTH_MODE==='local-demo' && process.env.DEMO_MODE==='true'}
 export function supabaseConfigured(){return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY)}
+export function googleAuthEnabled(){return !localDemoAuth() && supabaseConfigured() && process.env.GOOGLE_AUTH_ENABLED==='true'}
 export async function authClient(){
   const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_PUBLISHABLE_KEY;
   if(!url||!key)throw Error('Configure Supabase Auth');
   const jar=await cookies();
-  return createServerClient(url,key,{cookieOptions:{httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true},cookies:{
+  return createServerClient(url,key,{auth:{flowType:'pkce'},cookieOptions:{httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true},cookies:{
     getAll:()=>jar.getAll(),setAll:values=>{for(const {name,value,options} of values)jar.set(name,value,{...options,httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true});}
   }});
 }

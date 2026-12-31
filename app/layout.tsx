@@ -3,6 +3,7 @@ import './globals.css';
 import './landing.css';
 import './workspace.css';
 import './courses.css';
+import './appearance.css';
 import type { Metadata } from 'next';
 
 const geist = Geist({
@@ -58,6 +59,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       className={`${geist.variable} ${geistMono.variable} ${notoDevanagari.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: "(function(){try{var m=localStorage.getItem('thik-nepal-appearance');if(m!=='light'&&m!=='dark')m='system';document.documentElement.dataset.appearance=m;document.documentElement.dataset.theme=(m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light';}catch(e){}})();" }}/>
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -6,8 +6,9 @@ import {getCourse,listCourses,publicCatalog,publicCourse} from '../../../../lib/
 import {createCourseSchema,metadataSchema,structureSchema,flatten,publishIssues,preservesPublished,blankBlueprint,slug} from '../../../../lib/course-model';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
-import {authClient,linkedProfile,localDemoAuth,supabaseConfigured} from '../../../../lib/supabase-auth';
+import {authClient,linkedProfile,localDemoAuth,supabaseConfigured,googleAuthEnabled} from '../../../../lib/supabase-auth';
 import {scheduleRevision,studyOverview} from '../../../../lib/study-db';
+import {appOrigin,safeReturnPath} from '../../../../lib/auth-policy';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
 import type {PoolClient} from 'pg';
 export const runtime='nodejs';
@@ -30,19 +31,40 @@ async function entitlement(c:PoolClient,u:string){return (await c.query('SELECT 
 async function insertQuestion(c:PoolClient,q:QuestionInput,u:User,bankId=blueprint.id as string){if(q.demo&&!demo())fail(400,'Demo imports disabled');const r=await c.query('INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id',[bankId,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,u.id,hashToken(q.stem.trim().toLowerCase())]);await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_created',$2)",[u.id,r.rows[0].id]);return r.rows[0].id;}
 async function dispatch(req:NextRequest,p:string[]){
  const path=p.join('/'),method=req.method;
- if(method!=='GET'){const origin=req.headers.get('origin');const expected=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==expected)fail(403,'Origin mismatch');}
- if(path==='health')return json({status:'ok',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()});
+ if(method!=='GET'){const origin=req.headers.get('origin');const expected=appOrigin(req.nextUrl.origin);if(origin!==expected)fail(403,'Origin mismatch');}
+ if(path==='health'&&method==='GET'){
+   const ready=localDemoAuth()||supabaseConfigured();
+   if(!ready||!process.env.DATABASE_URL)return json({status:'unavailable',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()},503);
+   try{
+    appOrigin(req.nextUrl.origin);
+    const {rows}=await db().query("SELECT EXISTS(SELECT 1 FROM public.course_catalog) AND to_regclass('public.users') IS NOT NULL AND to_regclass('public.attempts') IS NOT NULL AS ready");
+    return json({status:rows[0]?.ready?'ok':'unavailable',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()},rows[0]?.ready?200:503);
+   }catch{return json({status:'unavailable'},503)}
+ }
+ if(path==='auth/status'&&method==='GET')return json({googleEnabled:googleAuthEnabled()});
+ if(path==='auth/google'&&method==='POST'){
+   if(!googleAuthEnabled())fail(503,'Google sign-in is not configured yet');
+   const b=z.object({next:z.string().max(200).optional()}).parse(await body(req));
+   const callback=new URL('/auth/callback',appOrigin(req.nextUrl.origin));
+   const client=await authClient();
+   const {data,error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:callback.toString(),skipBrowserRedirect:true}});
+   if(error||!data.url)fail(503,'Google sign-in is unavailable. Try email instead.');
+   const response=json({url:data.url});
+   response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:callback.protocol==='https:',sameSite:'lax',path:'/auth/callback',maxAge:900});
+   return response;
+ }
  if(path==='auth/signup'||path==='auth/login'){
   if(method!=='POST')fail(405,'Method not allowed');
-  const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional()}).parse(await body(req));
+  const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional(),next:z.string().max(200).optional()}).parse(await body(req));
   await limit('account:'+b.email);
   if(!localDemoAuth()){
     const client=await authClient();
     if(path==='auth/signup'){
       if(!b.name)fail(400,'Name required');
-      const {data,error}=await client.auth.signUp({email:b.email,password:b.password,options:{data:{name:b.name},emailRedirectTo:(process.env.APP_ORIGIN||req.nextUrl.origin)+'/auth/callback'}});
+      const redirect=new URL('/auth/callback',appOrigin(req.nextUrl.origin));
+      const {data,error}=await client.auth.signUp({email:b.email,password:b.password,options:{data:{name:b.name},emailRedirectTo:redirect.toString()}});
       if(error)fail(400,'Registration failed. Try again or sign in.');
-      if(!data.session||!data.user?.email_confirmed_at)return json({confirmationRequired:true});
+      if(!data.session||!data.user?.email_confirmed_at){const response=json({confirmationRequired:true});response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:redirect.protocol==='https:',sameSite:'lax',path:'/auth/callback',maxAge:900});return response;}
       const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return json({user:profile});
     }
     const {data,error}=await client.auth.signInWithPassword({email:b.email,password:b.password});
@@ -51,11 +73,11 @@ async function dispatch(req:NextRequest,p:string[]){
   }
 
   if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal',[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
-  const r=await db().query('SELECT * FROM users WHERE email=$1 AND NOT disabled',[b.email]);if(!r.rows[0]||!verifyPassword(b.password,r.rows[0].password_hash))fail(401,'Invalid email or password');return session(r.rows[0],req);
+  const r=await db().query('SELECT * FROM users WHERE email=$1 AND NOT disabled',[b.email]);if(!r.rows[0]||!(typeof r.rows[0].password_hash==='string'&&verifyPassword(b.password,r.rows[0].password_hash)))fail(401,'Invalid email or password');return session(r.rows[0],req);
  }
  if(path==='courses'&&method==='GET')return json({courses:await publicCatalog()});
+ if(path==='auth/logout'&&method==='POST'){if(!localDemoAuth()){const client=await authClient();const {error}=await client.auth.signOut({scope:'local'});if(error)fail(503,'Unable to sign out');return json({ok:true})}const old=req.cookies.get('mcq_session')?.value;if(old)await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
  const u=await user(req);
- if(path==='auth/logout'&&method==='POST'){if(!localDemoAuth()){const client=await authClient();const {error}=await client.auth.signOut({scope:'local'});if(error)fail(503,'Unable to sign out');return json({ok:true})}await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(req.cookies.get('mcq_session')!.value)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
  if(path==='me'&&method==='GET')return json({user:u,demo:demo(),premium:await tx(c=>entitlement(c,u.id))});
  if(path==='me'&&method==='PATCH'){const b=z.object({name:z.string().trim().min(2).max(80),goal:z.enum(['MBBS','BDS','BSc Nursing','BSc Midwifery','BASLP','B Perfusion Technology'])}).parse(await body(req));await db().query('UPDATE users SET name=$1,goal=$2 WHERE id=$3',[b.name,b.goal,u.id]);return json({ok:true})}
  if(path==='study'&&method==='GET')return tx(async c=>json(await studyOverview(c,u.id,demo(),await entitlement(c,u.id))));
