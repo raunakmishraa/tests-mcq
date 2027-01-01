@@ -20,7 +20,7 @@ describe('chapter sheet import',()=>{
  const defaults={topic:'new-chapter',license:'Demo original',demo:true,strictChapter:true};
  it('assigns chosen chapter, maps correct options and flags missing explanations',()=>{const rows=parseSheet(values,defaults,'sheet:tab');expect(rows[0].question).toMatchObject({topic:'new-chapter',correct:1,explanation:PENDING_EXPLANATION,demo:true});expect(rows[0].key).toHaveLength(64)});
  it('rejects conflicting chapters, duplicate IDs and bad answer keys',()=>{expect(()=>parseSheet([[...headers,'topic'],[...values[1],'elsewhere']],defaults,'sheet:tab')).toThrow('topic does not match');expect(()=>parseSheet([...values,values[1]],defaults,'sheet:tab')).toThrow('Duplicate');expect(()=>parseSheet([headers,[...values[1].slice(0,-1),'Z']],defaults,'sheet:tab')).toThrow()});
- it('bounds source IDs and ranges',()=>{expect(validSource('test_id-01',"'Chapter One'!A1:N501")).toBe(true);expect(validSource('https://evil.test','Questions!A1:N501')).toBe(false);expect(validSource('test','Questions!A1:N502')).toBe(false)});
+ it('bounds source IDs and ranges',()=>{expect(validSource('test_id-01',"'Chapter One'!A1:O1001")).toBe(true);expect(validSource('https://evil.test','Questions!A1:O1001')).toBe(false);expect(validSource('test','Questions!A1:O1002')).toBe(false)});
 });
 
 describe('Google transport (mocked, no external connection)',()=>{

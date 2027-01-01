@@ -110,16 +110,43 @@ function CTA({ children = 'Start practicing' }: { children?: ReactNode }) {
   );
 }
 
+type HeaderSession = {
+  authenticated: boolean;
+  user?: { name: string; email: string; role: string };
+};
+
 export function MarketingHeader() {
   const catalog = usePublicCourses();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [session, setSession] = useState<HeaderSession | null>(null);
   const path = usePathname();
   const menuButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => { setOpen(false); }, [path]);
+
+  useEffect(() => {
+    let active = true;
+    const loadSession = () => {
+      fetch('/api/v1/auth/session', { cache: 'no-store' })
+        .then(r => (r.ok ? r.json() : { authenticated: false }))
+        .then((data: HeaderSession) => {
+          if (active) setSession(data);
+        })
+        .catch(() => {});
+    };
+    loadSession();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadSession();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [path]);
 
   useEffect(() => {
     let raf = 0;
@@ -171,6 +198,12 @@ export function MarketingHeader() {
     };
   }, [open]);
 
+  const signedInUser = session?.authenticated ? session.user : null;
+  const workspaceHref = signedInUser && signedInUser.role !== 'student' ? '/admin' : '/app';
+  const initials = signedInUser?.name
+    ? signedInUser.name.split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase()
+    : '';
+
   return (
     <>
       <a href="#main-content" className="lp-skip">Skip to content</a>
@@ -194,8 +227,20 @@ export function MarketingHeader() {
           </nav>
           <div className="lp-nav-actions">
             <AppearanceControl/>
-            <Link href="/sign-in" className="lp-signin">Sign in</Link>
-            <CTA />
+            {signedInUser ? (
+              <>
+                <Link href={workspaceHref} className="lp-cta button-md" title={signedInUser.name}>
+                  <span className="lp-user-chip" aria-hidden="true">{initials}</span>
+                  <span>Workspace</span>
+                  <ArrowRight size={16} weight="bold" aria-hidden="true" />
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/sign-in" className="lp-signin">Sign in</Link>
+                <CTA />
+              </>
+            )}
           </div>
           <button
             ref={menuButton}
@@ -233,14 +278,24 @@ export function MarketingHeader() {
                 </Link>
               )
             )}
-            <Link href="/sign-in" onClick={() => setOpen(false)}>
-              Sign in
-              <ArrowUpRight size={20} />
-            </Link>
-            <Link href="/sign-up" onClick={() => setOpen(false)} className="lp-cta button-md">
-              Start practicing
-              <ArrowRight size={18} />
-            </Link>
+            {signedInUser ? (
+              <Link href={workspaceHref} onClick={() => setOpen(false)} className="lp-cta button-md">
+                <span className="lp-user-chip" aria-hidden="true">{initials}</span>
+                <span>Open workspace ({signedInUser.name.split(' ')[0]})</span>
+                <ArrowRight size={18} />
+              </Link>
+            ) : (
+              <>
+                <Link href="/sign-in" onClick={() => setOpen(false)}>
+                  Sign in
+                  <ArrowUpRight size={20} />
+                </Link>
+                <Link href="/sign-up" onClick={() => setOpen(false)} className="lp-cta button-md">
+                  Start practicing
+                  <ArrowRight size={18} />
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       )}

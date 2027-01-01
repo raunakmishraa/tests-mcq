@@ -51,19 +51,19 @@ export function supabaseAdminClient(){
 }
 export async function linkedProfile(auth:AuthUser){
   if(!auth.email || !auth.email_confirmed_at || auth.is_anonymous)throw Error('Confirmed email required');
-  const existing=await db().query('SELECT id,email,name,role,goal,disabled FROM users WHERE auth_user_id=$1',[auth.id]);
+  const existing=await db().query("SELECT id,email,name,role,goal,to_jsonb(users)->>'phone' AS phone,disabled FROM users WHERE auth_user_id=$1",[auth.id]);
   if(existing.rows[0]){const {disabled,...profile}=existing.rows[0];return disabled?null:profile;}
   const metaName=typeof auth.user_metadata?.name==='string'?auth.user_metadata.name.trim():'';
   const metaFullName=typeof auth.user_metadata?.full_name==='string'?auth.user_metadata.full_name.trim():'';
   const name=(metaName||metaFullName||auth.email.split('@')[0]).slice(0,80);
   try{
     const r=await db().query(`INSERT INTO users(auth_user_id,email,name,password_hash) VALUES($1,$2,$3,NULL)
-      ON CONFLICT(auth_user_id) DO NOTHING RETURNING id,email,name,role,goal`,[auth.id,auth.email.toLowerCase(),name||'Student']);
+      ON CONFLICT(auth_user_id) DO NOTHING RETURNING id,email,name,role,goal,to_jsonb(users)->>'phone' AS phone`,[auth.id,auth.email.toLowerCase(),name||'Student']);
     if(r.rows[0])return r.rows[0];
   }catch(e){
     if((e as {code?:string}).code==='23505')throw new ProfileConflictError();
     throw e;
   }
-  const fresh=await db().query('SELECT id,email,name,role,goal FROM users WHERE auth_user_id=$1 AND NOT disabled',[auth.id]);
+  const fresh=await db().query("SELECT id,email,name,role,goal,to_jsonb(users)->>'phone' AS phone FROM users WHERE auth_user_id=$1 AND NOT disabled",[auth.id]);
   return fresh.rows[0]??null;
 }

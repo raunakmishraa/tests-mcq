@@ -115,6 +115,17 @@ ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS question_count integer;
 ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS duration_minutes integer;
 ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS syllabus jsonb NOT NULL DEFAULT '[]'::jsonb;
 
+-- Phase 6: profile phone number and rich CEE 1000-question dataset fields.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS question_code text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS subject text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS subtopic text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS question_type text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS source_item text;
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS level text;
+CREATE UNIQUE INDEX IF NOT EXISTS question_blueprint_code_unique ON questions(blueprint_id,question_code) WHERE question_code IS NOT NULL;
+CREATE INDEX IF NOT EXISTS question_subject_level_idx ON questions(blueprint_id,subject,level) WHERE subject IS NOT NULL;
+
 
 -- Server-owned application model: browser roles never read questions or scores.
 -- Hosted Supabase: dedicated runtime role is granted narrow DML, never auth schema

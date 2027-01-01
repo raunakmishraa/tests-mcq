@@ -16,8 +16,9 @@ describe('versioned CEE engine',()=>{
 });
 describe('content import',()=>{
  const csv=readFileSync('public/question-template.csv','utf8');
- it('validates template and maps D to index 3',()=>{expect(parseImport(csv)[0]).toMatchObject({correct:3,demo:true,topic:'mechanics'})});
- it('rejects invalid topic, missing key and duplicate options',()=>{expect(()=>parseImport(csv.replace('mechanics,','bad-topic,'))).toThrow('Row 2');expect(()=>parseImport(csv.replace(',D,',',Z,'))).toThrow();expect(()=>parseImport(csv.replace('2 N,3 N,','2 N,2 N,'))).toThrow()});
+ const legacyCsv='topic,stem,A,B,C,D,correct,explanation,source,license,difficulty,demo\nmechanics,What is the SI unit of force?,1 N,2 N,3 N,Newton,D,Force is measured in newtons.,Original,Original content,easy,true\n';
+ it('validates PEA-CEE-1000 template and legacy template',()=>{expect(parseImport(csv)[0]).toMatchObject({correct:0,demo:false,topic:'current',questionCode:'PHY-001',level:'Advanced'});expect(parseImport(legacyCsv)[0]).toMatchObject({correct:3,demo:true,topic:'mechanics'});});
+ it('rejects invalid topic, missing key and duplicate options',()=>{expect(()=>parseImport(legacyCsv.replace('mechanics,','bad-topic,'))).toThrow('Row 2');expect(()=>parseImport(legacyCsv.replace(',D,',',Z,'))).toThrow();expect(()=>parseImport(legacyCsv.replace('2 N,3 N,','2 N,2 N,'))).toThrow();expect(()=>parseImport(csv.replace('0.24 J,0.18 J,','0.24 J,0.24 J,'))).toThrow();});
  it('rejects empty explanations or missing rights basis',()=>{const q=parseImport(csv)[0];expect(questionSchema.safeParse({...q,license:''}).success).toBe(false);expect(questionSchema.safeParse({...q,explanation:''}).success).toBe(false)});
 });
 describe('authentication primitives',()=>{
