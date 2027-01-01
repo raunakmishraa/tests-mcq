@@ -156,7 +156,7 @@ async function dispatch(req:NextRequest,p:string[]){
  if(path==='study'&&method==='GET'){
    const course=await getCourse(db(),'cee');
    const liveBank=course?await loadLiveQuestionBank(course.id,course.blueprint).catch(()=>null):null;
-   const externalCoverage=liveBank?summarizeCoverage(liveBank.items,course!.blueprint).counts.map(c=>({topic:c.topic,count:c.count})):undefined;
+   const externalCoverage=liveBank?summarizeCoverage(liveBank.items,course!.blueprint).counts.map(c=>({topic:c.topic,count:c.count})):usesLiveCee("cee")?[]:undefined;
    return tx(async c=>json(await studyOverview(c,u.id,demo(),await entitlement(c,u.id),externalCoverage)));
  }
  if(path==='study/settings'&&method==='PATCH'){
@@ -202,7 +202,12 @@ async function dispatch(req:NextRequest,p:string[]){
   const {rows}=await db().query('SELECT id,stem,demo FROM questions '+where+' ORDER BY created_at,id LIMIT 20 OFFSET $4',[...args,(page-1)*20]);const total=(await db().query('SELECT count(*)::int total FROM questions '+where,args)).rows[0].total;
   return json({questions:rows,total,page,pageSize:20,source:'database'});
  }
- if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT a.id,a.mode,a.started_at,a.expires_at,a.submitted_at,a.result,a.original_attempt_id,jsonb_array_length(a.items) AS count,c.id AS course_id,c.short_name AS course_name FROM attempts a LEFT JOIN course_catalog c ON c.blueprint_id=a.blueprint_id WHERE a.user_id=$1 ORDER BY a.started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
+ if(path==='attempts'&&method==='GET'){
+  const params=z.object({kind:z.enum(['all','completed','practice']).default('all'),page:z.coerce.number().int().min(1).max(100000).default(1),pageSize:z.coerce.number().int().min(1).max(100).default(100)}).parse(Object.fromEntries(req.nextUrl.searchParams));
+  const where="WHERE a.user_id=$1 AND ($2='all' OR a.submitted_at IS NOT NULL) AND ($2!='practice' OR a.mode!='mock')";
+  const {rows}=await db().query('SELECT a.id,a.mode,a.started_at,a.expires_at,a.submitted_at,a.result,a.original_attempt_id,jsonb_array_length(a.items) AS count,c.id AS course_id,c.short_name AS course_name FROM attempts a LEFT JOIN course_catalog c ON c.blueprint_id=a.blueprint_id '+where+' ORDER BY a.started_at DESC,a.id DESC LIMIT $3 OFFSET $4',[u.id,params.kind,params.pageSize,(params.page-1)*params.pageSize]);
+  const total=(await db().query('SELECT count(*)::int n FROM attempts a '+where,[u.id,params.kind])).rows[0].n;return json({attempts:rows,total,page:params.page,pageSize:params.pageSize});
+ }
  if(path==='attempts'&&method==='POST'){
   const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),revision:z.boolean().default(false),courseId:z.string().default('cee'),questionId:uuid.optional(),requestKey:uuid}).parse(await body(req));
   return tx(async c=>{
@@ -281,7 +286,7 @@ async function dispatch(req:NextRequest,p:string[]){
    const answer={...b,version:b.version+1};a.answers[p[3]]=answer;await c.query('UPDATE attempts SET answers=$1 WHERE id=$2',[JSON.stringify(a.answers),a.id]);return json({answer});
   }
   if(method==='POST'&&p[2]==='submit')return json({result:await finalize(c,a)});
-  if(method==='GET'&&p[2]==='results'){if(!a.submitted_at)fail(409,'Submit first');return json({result:a.result,items:a.items,answers:a.answers,mode:a.mode});}
+  if(method==='GET'&&p[2]==='results'){if(!a.submitted_at)fail(409,'Submit first');return json({result:a.result,items:a.items,answers:a.answers,mode:a.mode,rule:a.rule});}
   fail(404,'Unknown attempt operation');
  });
  if(path==='bookmarks'&&method==='GET')return tx(async c=>json({bookmarks:await bookmarkRows(c,u.id,demo())}));

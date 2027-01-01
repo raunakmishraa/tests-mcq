@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
-import {readFileSync} from 'node:fs';
 import {topics} from '../lib/blueprint.ts';
 const base=process.env.APP_ORIGIN||'http://127.0.0.1:3000';
 if(process.env.DEMO_MODE!=='true'||!process.env.DATABASE_URL)throw Error('Isolated demo DB required');
@@ -59,6 +58,7 @@ try{
  const review=(await request('attempts/'+a+'/results','GET',undefined,s)).data;assert.equal(review.items.length,2);assert.ok('correct' in review.items[0]);assert.equal(score.unanswered,1);
  const study=(await request('study','GET',undefined,s)).data;
  assert.equal(study.completed,1);assert.equal(study.remaining,8);assert.equal(study.stats.reduce((n,t)=>n+t.correct+t.incorrect,0),1);
+ const paged=(await request('attempts?kind=completed&pageSize=1&page=1','GET',undefined,s)).data;assert.equal(paged.total,1);assert.equal(paged.attempts[0].id,a);
  const fresh=(await request('attempts/'+a+'/retake','POST',{requestKey:randomUUID()},s,201)).data.id;
  const replay=(await request('attempts/'+fresh,'GET',undefined,s)).data;
  assert.equal(replay.items.length,2);
