@@ -8,7 +8,7 @@ import {isSecureCookie} from './supabase-auth';
  * headers when a separate NextResponse.redirect/json is returned.
  */
 export function oauthRouteClient(req: NextRequest, origin: string) {
-  const changes: Array<{name: string; value: string; options: Record<string, any>}> = [];
+  const changes: Array<{name: string; value: string; options: any}> = [];
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) throw Error('Supabase is not configured');
