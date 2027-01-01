@@ -1,15 +1,4 @@
-/* ठीक Nepal Workspace Styles — consistent #FFFFFF / #F7F7F7 / #E5E5E5 / #FF4D00 palette */
-.workspace, .auth-page {
-  --ink: #0A0A0A;
-  --muted: #525252;
-  --primary: #FF4D00;
-  --primary-dark: #E04300;
-  --bg: #F7F7F7;
-  --line: #E5E5E5;
-  --white: #FFFFFF;
-  --soft: #FFF2EC;
-  --radius: 16px;
-}
+/* ठीक Nepal Workspace Styles — inherits semantic theme tokens from globals.css / appearance.css */
 
 .workspace .dashboard-flow {
   display: grid;

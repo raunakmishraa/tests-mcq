@@ -118,7 +118,7 @@
 
 .course-category {
   font-family: var(--font-mono);
-  color: var(--muted) !important;
+  color: var(--brand) !important;
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;

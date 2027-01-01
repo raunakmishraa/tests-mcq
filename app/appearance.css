@@ -23,6 +23,10 @@
   --lp-ink: #F5F5F5;
   --lp-muted: #B8B8B8;
   --lp-brand-soft: #362017;
+  --bg: #101010;
+  --line: #353535;
+  --white: #101010;
+  --soft: #362017;
 }
 :root[data-theme="dark"] .lp-nav,
 :root[data-theme="dark"] .lp-header.is-scrolled .lp-nav,
@@ -32,44 +36,108 @@
 :root[data-theme="dark"] .lp-turntable-deg,
 :root[data-theme="dark"] .lp-mascot-stage-tag,
 :root[data-theme="dark"] .lp-mascot-field-tag {
-  background: var(--light-base);
+  background: rgba(16, 16, 16, 0.92);
   border-color: var(--light-border);
+  color: var(--ink);
+}
+:root[data-theme="dark"] .lp-header.is-scrolled .lp-nav {
+  background: rgba(16, 16, 16, 0.96);
+  border-color: #404040;
+}
+:root[data-theme="dark"] .lp-hero h1 {
+  background: linear-gradient(90deg, #FFFFFF 0%, #B8B8B8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+:root[data-theme="dark"] .lp-mascot-field-tag {
+  color: var(--brand);
+}
+:root[data-theme="dark"] .lp-mascot-viewport,
+:root[data-theme="dark"] .lp-mascot-fallback {
+  background: #1B2328;
 }
 :root[data-theme="dark"] .study-today { background: var(--light-base); }
+:root[data-theme="dark"] .notice {
+  background: var(--brand-soft);
+  color: #FDBA74;
+  border-color: rgba(255, 77, 0, 0.36);
+}
+:root[data-theme="dark"] .notice.error {
+  background: var(--wrong-soft);
+  color: var(--wrong);
+  border-color: var(--wrong-border);
+}
+:root[data-theme="dark"] .flagged {
+  color: #FDBA74 !important;
+  border-color: rgba(255, 138, 76, 0.5) !important;
+  background: var(--brand-soft) !important;
+}
+:root[data-theme="dark"] .number-grid .answered,
+:root[data-theme="dark"] .legend .answered {
+  border-color: rgba(255, 77, 0, 0.38);
+}
+:root[data-theme="dark"] .course-card-outer.is-active {
+  border-color: rgba(255, 77, 0, 0.45);
+}
+:root[data-theme="dark"] .course-card-active {
+  border-color: rgba(255, 77, 0, 0.38);
+}
+:root[data-theme="dark"] .course-card-outer:hover,
+:root[data-theme="dark"] .btn.secondary:hover,
+:root[data-theme="dark"] .option:hover,
+:root[data-theme="dark"] .lp-choice:hover,
+:root[data-theme="dark"] .lp-daily-card:hover {
+  border-color: #525252;
+}
+:root[data-theme="dark"] .auth-form,
+:root[data-theme="dark"] .auth-form h1,
+:root[data-theme="dark"] .auth-form label,
+:root[data-theme="dark"] .workspace,
+:root[data-theme="dark"] .main-shell {
+  color: var(--ink);
+}
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background: var(--light-base);
+  color: var(--ink);
+  border-color: var(--light-border);
+}
+:root[data-theme="dark"] input::placeholder,
+:root[data-theme="dark"] textarea::placeholder {
+  color: #8A8A8A;
+}
 :root[data-theme="dark"] .lp-skip { background: var(--brand); color: #0A0A0A; }
 :root[data-theme="dark"] .lp-choice.is-correct .lp-choice-key,
 :root[data-theme="dark"] .lp-choice.is-wrong .lp-choice-key { color: #101010; }
-/* A compact native selector works with keyboard, screen readers and touch. */
+/* Minimal icon-only appearance toggle button; icons flip via CSS for zero hydration flash. */
 .appearance-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  min-height: 40px;
-  max-width: max-content;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  flex-shrink: 0;
   border: 1px solid var(--light-border);
   border-radius: 8px;
-  color: var(--muted);
-  background: var(--light-base);
-}
-.appearance-control select {
-  width: auto;
-  padding: 5px 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
   color: var(--ink);
-  font-size: 12px;
+  background: var(--light-base);
   cursor: pointer;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease);
 }
-.appearance-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-  white-space: nowrap;
+.appearance-control:hover {
+  background: var(--light-surface);
+  border-color: var(--muted-light);
 }
+.appearance-control:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.appearance-icon-dark { display: none; }
+:root[data-theme="dark"] .appearance-icon-light { display: none; }
+:root[data-theme="dark"] .appearance-icon-dark { display: block; }
 .lp-mobile-menu .appearance-control { justify-self: start; }
 .workspace-skeleton { display: grid; gap: 12px; padding: 24px; min-height: 142px; }
 .workspace-skeleton > span {

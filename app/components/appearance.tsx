@@ -1,55 +1,77 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Desktop, Moon, Sun } from '@phosphor-icons/react';
+import { Moon, Sun } from '@phosphor-icons/react';
 
-type Appearance = 'light' | 'dark' | 'system';
+type ResolvedTheme = 'light' | 'dark';
 const storageKey = 'thik-nepal-appearance';
-const normalize = (value: string | null): Appearance =>
-  value === 'light' || value === 'dark' ? value : 'system';
 
-function applyAppearance(mode: Appearance) {
-  const dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.dataset.appearance = mode;
+function readResolvedTheme(): ResolvedTheme {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {}
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function applyTheme(theme: ResolvedTheme, persist = false) {
+  document.documentElement.dataset.theme = theme;
+  if (persist) {
+    document.documentElement.dataset.appearance = theme;
+    try { localStorage.setItem(storageKey, theme); } catch {}
+  }
 }
 
 export function AppearanceControl() {
-  const [mode, setMode] = useState<Appearance>('system');
+  const [theme, setTheme] = useState<ResolvedTheme>('light');
 
   useEffect(() => {
-    const read = () => {
-      try { return normalize(localStorage.getItem(storageKey)); } catch { return 'system' as const; }
+    const sync = () => {
+      const current = readResolvedTheme();
+      setTheme(current);
+      applyTheme(current, false);
     };
-    const sync = () => { const current = read(); setMode(current); applyAppearance(current); };
+    const onMediaChange = () => {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved === 'dark' || saved === 'light') return;
+      } catch {}
+      sync();
+    };
     const media = matchMedia('(prefers-color-scheme: dark)');
     sync();
-    media.addEventListener('change', sync);
+    media.addEventListener('change', onMediaChange);
     window.addEventListener('storage', sync);
     window.addEventListener('thik-appearance', sync);
     return () => {
-      media.removeEventListener('change', sync);
+      media.removeEventListener('change', onMediaChange);
       window.removeEventListener('storage', sync);
       window.removeEventListener('thik-appearance', sync);
     };
   }, []);
 
-  const Icon = mode === 'dark' ? Moon : mode === 'light' ? Sun : Desktop;
+  const toggle = () => {
+    const current =
+      document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    const next: ResolvedTheme = current === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    applyTheme(next, true);
+    window.dispatchEvent(new Event('thik-appearance'));
+  };
+
+  const label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+
   return (
-    <label className="appearance-control" title="Appearance">
-      <Icon size={18} aria-hidden="true"/>
-      <span className="appearance-label">Appearance</span>
-      <select aria-label="Appearance" value={mode} onChange={event => {
-        const next = normalize(event.target.value);
-        try { localStorage.setItem(storageKey, next); } catch {}
-        setMode(next);
-        applyAppearance(next);
-        window.dispatchEvent(new Event('thik-appearance'));
-      }}>
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
+    <button
+      type="button"
+      className="appearance-control"
+      onClick={toggle}
+      aria-label={label}
+      title={label}
+      suppressHydrationWarning
+    >
+      <Moon size={18} className="appearance-icon-light" aria-hidden="true" />
+      <Sun size={18} className="appearance-icon-dark" aria-hidden="true" />
+    </button>
   );
 }

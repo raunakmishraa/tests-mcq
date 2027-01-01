@@ -8,14 +8,13 @@ try {
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base);
   await page.getByRole('heading',{name:/Crack the exam\s*one question at a time/}).waitFor();
-  const appearance=page.getByRole('combobox',{name:'Appearance'});
-  await appearance.selectOption('dark');
+  const appearance=page.getByRole('button',{name:/Switch to (dark|light) theme/});
+  await appearance.click();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.reload();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-  await appearance.selectOption('light');
+  await appearance.click();
   assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
-  await appearance.selectOption('system');
   await page.getByRole('button',{name:'Toggle courses menu'}).click();
   await page.getByRole('menuitem',{name:/CEE-UG/}).waitFor();
   await page.keyboard.press('Escape');

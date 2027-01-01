@@ -6,7 +6,7 @@ import {getCourse,listCourses,publicCatalog,publicCourse} from '../../../../lib/
 import {createCourseSchema,metadataSchema,structureSchema,flatten,publishIssues,preservesPublished,blankBlueprint,slug} from '../../../../lib/course-model';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
-import {authClient,linkedProfile,localDemoAuth,supabaseConfigured,googleAuthEnabled} from '../../../../lib/supabase-auth';
+import {authClient,linkedProfile,localDemoAuth,supabaseConfigured,isGoogleAuthEnabled} from '../../../../lib/supabase-auth';
 import {scheduleRevision,studyOverview} from '../../../../lib/study-db';
 import {appOrigin,safeReturnPath} from '../../../../lib/auth-policy';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
@@ -41,9 +41,9 @@ async function dispatch(req:NextRequest,p:string[]){
     return json({status:rows[0]?.ready?'ok':'unavailable',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()},rows[0]?.ready?200:503);
    }catch{return json({status:'unavailable'},503)}
  }
- if(path==='auth/status'&&method==='GET')return json({googleEnabled:googleAuthEnabled()});
+ if(path==='auth/status'&&method==='GET')return json({googleEnabled:await isGoogleAuthEnabled()});
  if(path==='auth/google'&&method==='POST'){
-   if(!googleAuthEnabled())fail(503,'Google sign-in is not configured yet');
+   if(!(await isGoogleAuthEnabled()))fail(503,'Google sign-in is not configured yet');
    const b=z.object({next:z.string().max(200).optional()}).parse(await body(req));
    const callback=new URL('/auth/callback',appOrigin(req.nextUrl.origin));
    const client=await authClient();

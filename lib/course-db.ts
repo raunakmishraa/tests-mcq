@@ -98,7 +98,13 @@ export function publicCourse(c: CourseRecord): PublicCourse {
 
 export async function publicCatalog(): Promise<PublicCourse[]> {
   // The unconfigured public preview may display the static syllabus catalogue.
-  // Once a database is configured, never hide an outage or an empty catalogue.
+  // In demo/preview mode, also fall back if PostgreSQL is unreachable so public
+  // pages stay usable. Production (DEMO_MODE !== 'true') never hides an outage.
   if (!process.env.DATABASE_URL) return fallbackCatalog();
-  return (await listCourses()).map(publicCourse);
+  try {
+    return (await listCourses()).map(publicCourse);
+  } catch (e) {
+    if (process.env.DEMO_MODE === 'true') return fallbackCatalog();
+    throw e;
+  }
 }
