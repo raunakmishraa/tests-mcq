@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  ArrowsClockwise,
   CaretRight,
   CheckCircle,
   ClipboardText,
@@ -49,6 +50,38 @@ type DatasetStats = {
   fileName: string;
 };
 
+type LiveBankReadiness = {
+  mockReady: boolean;
+  exactMockReady: boolean;
+  totalQuestions: number;
+  chaptersReady: number;
+  totalChapters: number;
+  usedSubjectFill: boolean;
+  shortChapters: { id: string; name: string; subject: string; weight: number; have: number }[];
+  subjectCounts: { id: string; name: string; weight: number; have: number }[];
+};
+
+type LiveBankInfo = {
+  source: string;
+  sourceLabel: string;
+  syncedAt: string | null;
+  warning?: string | null;
+  readiness: LiveBankReadiness | null;
+};
+
+type SheetStatusInfo = {
+  mode: string;
+  serviceConfigured: boolean;
+  serviceReady: boolean;
+  sheetId: string;
+  range: string;
+  csvConfigured: boolean;
+  liveSheetConfigured: boolean;
+  cacheSeconds: number;
+  lastSyncedAt: string | null;
+  lastCount: number | null;
+};
+
 type AdminOverviewData = {
   counts: { status: string; count: number }[];
   reports: { id: string; question_id?: string; reason: string; status: string }[];
@@ -58,6 +91,8 @@ type AdminOverviewData = {
   recentImports?: { range_name: string; imported: number; skipped: number; created_at: string }[];
   learners: number;
   dataset?: DatasetStats | null;
+  liveBank?: LiveBankInfo | null;
+  sheetStatus?: SheetStatusInfo | null;
   updatedAt?: string;
 };
 
@@ -189,6 +224,32 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
   const canImport = staffPageAllowed(me.user.role, 'import');
   const { data, error, updatedAt, refreshing, reload } =
     usePolled<AdminOverviewData>('admin/overview', 15000);
+  const [refreshingSheet, setRefreshingSheet] = useState(false);
+  const [sheetMsg, setSheetMsg] = useState('');
+  const [sheetErr, setSheetErr] = useState('');
+
+  async function refreshSheetCache() {
+    setRefreshingSheet(true);
+    setSheetMsg('');
+    setSheetErr('');
+    try {
+      const r = await apiJson<{ refreshed: boolean; sourceLabel?: string; count?: number }>(
+        'admin/sheets/refresh',
+        'POST',
+        { courseId: 'cee' }
+      );
+      setSheetMsg(
+        r.refreshed
+          ? `Refreshed ${r.count ?? 0} questions from ${r.sourceLabel ?? 'live source'}.`
+          : 'Live bank cache cleared (reading from Supabase database).'
+      );
+      await reload();
+    } catch (e) {
+      setSheetErr((e as Error).message);
+    } finally {
+      setRefreshingSheet(false);
+    }
+  }
 
   if (error && !data) return <NoticeBox error>{error}</NoticeBox>;
   if (!data) {
@@ -206,10 +267,12 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
   const inReview = count('in_review');
   const approved = count('approved');
   const draft = count('draft');
-  const readyChapters = topics.filter(
-    t => (data.ready.find(q => q.topic === t.id)?.count ?? 0) >= t.weight
-  ).length;
-  const readinessPct = Math.round((readyChapters / topics.length) * 100);
+  const liveReady = data.liveBank?.readiness ?? null;
+  const readyChapters = liveReady
+    ? liveReady.chaptersReady
+    : topics.filter(t => (data.ready.find(q => q.topic === t.id)?.count ?? 0) >= t.weight).length;
+  const totalChapters = liveReady ? liveReady.totalChapters : topics.length;
+  const readinessPct = totalChapters > 0 ? Math.round((readyChapters / totalChapters) * 100) : 0;
 
   const bySubjectTotals = blueprint.subjects.map(s => {
     const chapterIds = new Set<string>(s.topics.map(t => t[0]));
@@ -268,6 +331,65 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
           )}
         </div>
       </div>
+
+      {data.liveBank && (
+        <section className="panel ws-card ws-dataset-banner">
+          <div className="ws-dataset-banner-info">
+            <div className="task-icon">
+              <Database size={21} />
+            </div>
+            <div>
+              <div className="ws-inline-badges">
+                <h2>{data.liveBank.sourceLabel}</h2>
+                {liveReady && (
+                  <span className="soft-label">
+                    {liveReady.totalQuestions.toLocaleString('en-US')} MCQs
+                  </span>
+                )}
+                <span className="soft-label">
+                  {liveReady?.mockReady
+                    ? liveReady.usedSubjectFill
+                      ? 'Mock ready (subject-filled)'
+                      : 'Mock ready'
+                    : data.liveBank.warning
+                      ? 'Error'
+                      : 'Short'}
+                </span>
+                {data.sheetStatus && (
+                  <span className="soft-label">
+                    mode: {data.sheetStatus.mode} · TTL {data.sheetStatus.cacheSeconds}s
+                  </span>
+                )}
+              </div>
+              <p>
+                {data.liveBank.warning
+                  ? data.liveBank.warning
+                  : data.liveBank.source === 'google-sheet'
+                    ? 'Practice and mock tests fetch directly from your connected Google Sheet without importing into Supabase.'
+                    : 'Serving the built-in PEA-CEE-1000 fallback bank. Connect GOOGLE_SHEET_ID or GOOGLE_SHEET_CSV_URL to switch to your live Sheet.'}
+              </p>
+            </div>
+          </div>
+          {canImport && (
+            <div className="actions">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={refreshingSheet}
+                onClick={refreshSheetCache}
+              >
+                <ArrowsClockwise size={16} />
+                {refreshingSheet ? 'Refreshing…' : 'Refresh Sheet'}
+              </button>
+              <Link className="btn secondary" href="/admin/sheets">
+                Configure
+              </Link>
+            </div>
+          )}
+        </section>
+      )}
+      {sheetErr && <NoticeBox error>{sheetErr}</NoticeBox>}
+      {sheetMsg && <NoticeBox>{sheetMsg}</NoticeBox>}
 
       <div className="ws-kpi-grid ws-kpi-4">
         <div className="panel ws-kpi-card">
@@ -341,8 +463,14 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
           <div className="split">
             <div>
               <span className="soft-label">Mock readiness</span>
-              <h2>{readyChapters} / {topics.length} chapters</h2>
-              <p>Chapters meeting blueprint weight with reviewed non-demo items.</p>
+              <h2>{readyChapters} / {totalChapters} chapters</h2>
+              <p>
+                {liveReady?.mockReady
+                  ? liveReady.usedSubjectFill
+                    ? 'Ready for 200-question mocks using same-subject fill for short chapters.'
+                    : 'Every chapter meets its official blueprint weight.'
+                  : 'Chapters meeting blueprint weight with reviewed non-demo items.'}
+              </p>
             </div>
             <GoalProgressRing percent={readinessPct} size={84} label="ready" />
           </div>

@@ -13,6 +13,7 @@ import {appOrigin,safeReturnPath} from '../../../../lib/auth-policy';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
 import {profileUpdateSchema,DIFFICULTY_TO_LEVEL} from '../../../../lib/profile-options';
 import {filterCeeDataset,getCeeDatasetStats,loadCeeDataset} from '../../../../lib/cee-dataset';
+import {invalidateSheetBankCache,loadLiveQuestionBank,selectMockFlexible,selectPracticeItems,sheetSourceStatus,summarizeCoverage} from '../../../../lib/question-bank';
 import type {PoolClient} from 'pg';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -142,7 +143,12 @@ async function dispatch(req:NextRequest,p:string[]){
    await db().query('UPDATE users SET name=$1,goal=$2,phone=$3 WHERE id=$4',[b.name,b.goal,b.phone??null,u.id]);
    return json({ok:true,user:{...u,name:b.name,goal:b.goal,phone:b.phone??null}});
  }
- if(path==='study'&&method==='GET')return tx(async c=>json(await studyOverview(c,u.id,demo(),await entitlement(c,u.id))));
+ if(path==='study'&&method==='GET'){
+   const course=await getCourse(db(),'cee');
+   const liveBank=course?await loadLiveQuestionBank(course.id,course.blueprint).catch(()=>null):null;
+   const externalCoverage=liveBank?summarizeCoverage(liveBank.items,course!.blueprint).counts.map(c=>({topic:c.topic,count:c.count})):undefined;
+   return tx(async c=>json(await studyOverview(c,u.id,demo(),await entitlement(c,u.id),externalCoverage)));
+ }
  if(path==='study/settings'&&method==='PATCH'){
   const b=z.object({dailyTarget:z.number().int().min(1).max(40),examDate:z.string().date().nullable()}).parse(await body(req));
   await db().query('INSERT INTO study_settings(user_id,daily_target,exam_date) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET daily_target=excluded.daily_target,exam_date=excluded.exam_date',[u.id,b.dailyTarget,b.examDate]);return json({ok:true});
@@ -151,13 +157,38 @@ async function dispatch(req:NextRequest,p:string[]){
   const {rows}=await db().query(`SELECT q.id,q.topic,q.stem,r.due_date::text,r.interval_days FROM revision_items r JOIN questions q ON q.id=r.question_id WHERE r.user_id=$1 AND q.status='published' AND q.blueprint_id=$2 AND (NOT q.demo OR $3) ORDER BY r.due_date,q.id LIMIT 200`,[u.id,blueprint.id,demo()]);
   return json({items:rows});
  }
- if(path==='catalog'&&method==='GET'){const course=await getCourse(db(),req.nextUrl.searchParams.get('courseId')??'cee');if(!course||course.status!=='available')fail(404,'Course not available');const {rows}=await db().query("SELECT topic,count(*)::int AS count,count(*) FILTER(WHERE NOT demo)::int AS real FROM questions WHERE status='published' AND blueprint_id=$1 AND (NOT demo OR $2) GROUP BY topic",[course.blueprintId,allowedDemo()]);return json({course:publicCourse(course),blueprint:course.blueprint,counts:rows,demo:demo()});}
+ if(path==='catalog'&&method==='GET'){
+  const course=await getCourse(db(),req.nextUrl.searchParams.get('courseId')??'cee');
+  if(!course||course.status!=='available')fail(404,'Course not available');
+  const liveBank=await loadLiveQuestionBank(course.id,course.blueprint).catch(err=>fail(503,(err as Error).message));
+  if(liveBank){
+   const {counts,readiness}=summarizeCoverage(liveBank.items,course.blueprint);
+   return json({course:publicCourse(course),blueprint:course.blueprint,counts,demo:demo(),source:liveBank.source,sourceLabel:liveBank.sourceLabel,syncedAt:liveBank.syncedAt,warning:liveBank.warning??null,readiness});
+  }
+  const {rows}=await db().query("SELECT topic,count(*)::int AS count,count(*) FILTER(WHERE NOT demo)::int AS real FROM questions WHERE status='published' AND blueprint_id=$1 AND (NOT demo OR $2) GROUP BY topic",[course.blueprintId,allowedDemo()]);
+  const flat=flatten(course.blueprint);
+  const byTopic=new Map(rows.map(r=>[r.topic,r]));
+  const shortChapters=flat.map(ch=>({id:ch.id,name:ch.name,subject:ch.subject,weight:ch.weight,have:byTopic.get(ch.id)?.real??0})).filter(c=>c.have<c.weight);
+  const totalQuestions=rows.reduce((acc,r)=>acc+r.real,0);
+  const subjectCounts=course.blueprint.subjects.map(s=>({id:s.id,name:s.name,weight:s.topics.reduce((a,t)=>a+t[2],0),have:s.topics.reduce((a,t)=>a+(byTopic.get(t[0])?.real??0),0)}));
+  const exactMockReady=flat.length>0&&shortChapters.length===0;
+  return json({course:publicCourse(course),blueprint:course.blueprint,counts:rows,demo:demo(),source:'database',sourceLabel:'Supabase database',syncedAt:new Date().toISOString(),warning:null,readiness:{mockReady:exactMockReady,exactMockReady,totalQuestions,chaptersReady:flat.length-shortChapters.length,totalChapters:flat.length,shortChapters,subjectCounts,usedSubjectFill:false}});
+ }
  if(p[0]==='courses'&&p.length===5&&p[4]==='mcqs'&&method==='GET'){
-  const course=await getCourse(db(),p[1]);const chapter=course?.status==='available'&&flatten(course.blueprint).find(t=>t.subject===p[2]&&t.id===p[3]);if(!chapter||!course)fail(404,'Course or chapter not available');
+  const course=await getCourse(db(),p[1]);
+  const chapter=course?.status==='available'&&flatten(course.blueprint).find(t=>t.subject===p[2]&&t.id===p[3]);
+  if(!chapter||!course)fail(404,'Course or chapter not available');
   const page=z.coerce.number().int().min(1).max(100000).default(1).parse(req.nextUrl.searchParams.get('page')??undefined);
+  const liveBank=await loadLiveQuestionBank(course.id,course.blueprint).catch(err=>fail(503,(err as Error).message));
+  if(liveBank){
+   const chapterItems=liveBank.items.filter(q=>q.topic===chapter.id&&(demo()||!q.demo));
+   const start=(page-1)*20;
+   const rows=chapterItems.slice(start,start+20).map(q=>({id:q.id,stem:q.stem,demo:q.demo,question_code:q.questionCode,level:q.level,subtopic:q.subtopic}));
+   return json({questions:rows,total:chapterItems.length,page,pageSize:20,source:liveBank.source});
+  }
   const args=[course.blueprintId,chapter.id,demo()];const where="WHERE blueprint_id=$1 AND topic=$2 AND status='published' AND (NOT demo OR $3)";
   const {rows}=await db().query('SELECT id,stem,demo FROM questions '+where+' ORDER BY created_at,id LIMIT 20 OFFSET $4',[...args,(page-1)*20]);const total=(await db().query('SELECT count(*)::int total FROM questions '+where,args)).rows[0].total;
-  return json({questions:rows,total,page,pageSize:20});
+  return json({questions:rows,total,page,pageSize:20,source:'database'});
  }
  if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT a.id,a.mode,a.started_at,a.expires_at,a.submitted_at,a.result,jsonb_array_length(a.items) AS count,c.id AS course_id,c.short_name AS course_name FROM attempts a LEFT JOIN course_catalog c ON c.blueprint_id=a.blueprint_id WHERE a.user_id=$1 ORDER BY a.started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
  if(path==='attempts'&&method==='POST'){
@@ -174,16 +205,34 @@ async function dispatch(req:NextRequest,p:string[]){
    if(b.revision&&b.mode!=='practice')fail(400,'Revision must be practice');
    if(b.topic&&!topicMap.some(t=>t.id===b.topic))fail(400,'Unknown topic');
    if(b.subject&&!config.subjects.some(s=>s.id===b.subject))fail(400,'Unknown subject');
-   const weights=topicMap.map(({id,weight})=>({id,weight}));
-   const selectedTopics=topicMap.filter(t=>(!b.topic||t.id===b.topic)&&(!b.subject||t.subject===b.subject)).map(t=>t.id);
-   const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo';
-   const {rows}=b.mode==='mock'
-    ?await c.query(`SELECT item.* FROM jsonb_to_recordset($2::jsonb) w(id text,weight int) CROSS JOIN LATERAL (SELECT ${selectColumns} FROM questions q WHERE q.blueprint_id=$1 AND q.topic=w.id AND q.status='published' AND NOT q.demo ORDER BY random() LIMIT w.weight) item`,[course.blueprintId,JSON.stringify(weights)])
-    :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) AND ($8::uuid IS NULL OR q.id=$8::uuid) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[course.blueprintId,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count,b.questionId??null]);
-   const bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
+
+   const liveBank=b.revision?null:await loadLiveQuestionBank(course.id,config).catch(err=>fail(503,(err as Error).message));
    let items:Item[];
-   if(b.mode==='mock'){try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
-   else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
+   if(liveBank){
+    if(b.mode==='mock'){
+     try{
+      const picked=selectMockFlexible(liveBank.items.filter(q=>!q.demo),config);
+      items=picked.items.map(({id,topic,subject,stem,options,correct,explanation,source,demo})=>({id,topic,subject,stem,options,correct,explanation,source,demo}));
+     }catch(e){fail(409,(e as Error).message)}
+    } else {
+     const count=b.mode==='sample'?10:b.count;
+     const picked=selectPracticeItems(liveBank.items,{subject:b.subject,topic:b.topic,count,questionId:b.questionId,includeDemo:demo()||b.mode==='sample'});
+     if(picked.length<count)fail(409,'Not enough questions in this selection ('+picked.length+' available)');
+     if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');
+     if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}
+     items=picked.map(({id,topic,subject,stem,options,correct,explanation,source,demo})=>({id,topic,subject,stem,options,correct,explanation,source,demo}));
+    }
+   } else {
+    const weights=topicMap.map(({id,weight})=>({id,weight}));
+    const selectedTopics=topicMap.filter(t=>(!b.topic||t.id===b.topic)&&(!b.subject||t.subject===b.subject)).map(t=>t.id);
+    const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo';
+    const {rows}=b.mode==='mock'
+     ?await c.query(`SELECT item.* FROM jsonb_to_recordset($2::jsonb) w(id text,weight int) CROSS JOIN LATERAL (SELECT ${selectColumns} FROM questions q WHERE q.blueprint_id=$1 AND q.topic=w.id AND q.status='published' AND NOT q.demo ORDER BY random() LIMIT w.weight) item`,[course.blueprintId,JSON.stringify(weights)])
+     :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) AND ($8::uuid IS NULL OR q.id=$8::uuid) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[course.blueprintId,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count,b.questionId??null]);
+    const bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
+    if(b.mode==='mock'){try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
+    else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
+   }
    const seconds=b.mode==='mock'?config.durationSeconds:b.mode==='sample'?600:null;
    const rule:Rule={correct:config.correct,incorrect:config.incorrect,unanswered:config.unanswered};
    const revision=(await c.query("SELECT id FROM blueprint_revisions WHERE course_id=$1 AND revision=$2",[course.id,course.revision])).rows[0];if(!revision)fail(503,"Published blueprint missing");
@@ -254,7 +303,23 @@ async function dispatch(req:NextRequest,p:string[]){
      return json({imported,skipped:selected.length-imported,total:selected.length},201);
    });
   }
-  if(path==='admin/sheets'&&method==='GET'){role(u,['admin','editor']);const {configured,range,id}=sheetSettings(),courseId=req.nextUrl.searchParams.get('courseId')??'cee',topic=req.nextUrl.searchParams.get('topic')??'';const source=(await db().query('SELECT spreadsheet_id AS id,range_name AS range FROM chapter_sheet_sources WHERE course_id=$1 AND topic=$2',[courseId,topic])).rows[0];const imports=(await db().query("SELECT range_name,imported,skipped,created_at FROM sheet_imports WHERE course_id=$1 OR (course_id IS NULL AND $1='cee') ORDER BY created_at DESC LIMIT 10",[courseId])).rows;return json({configured,range:source?.range??range,id:source?.id??id,imports});}
+  if(path==='admin/sheets/status'&&method==='GET'){
+   role(u,['admin','editor','reviewer']);
+   return json(sheetSourceStatus());
+  }
+  if(path==='admin/sheets/refresh'&&method==='POST'){
+   role(u,['admin','editor']);
+   invalidateSheetBankCache();
+   const course=await getCourse(db(),'cee');
+   if(!course)fail(404,'Course not found');
+   try{
+    const liveBank=await loadLiveQuestionBank(course.id,course.blueprint,{forceRefresh:true});
+    if(!liveBank)return json({refreshed:false,source:'database',count:0});
+    const {readiness}=summarizeCoverage(liveBank.items,course.blueprint);
+    return json({refreshed:true,source:liveBank.source,sourceLabel:liveBank.sourceLabel,count:liveBank.items.length,syncedAt:liveBank.syncedAt,warning:liveBank.warning??null,readiness});
+   }catch(e){fail(503,(e as Error).message)}
+  }
+  if(path==='admin/sheets'&&method==='GET'){role(u,['admin','editor']);const {configured,range,id}=sheetSettings(),courseId=req.nextUrl.searchParams.get('courseId')??'cee',topic=req.nextUrl.searchParams.get('topic')??'';const source=(await db().query('SELECT spreadsheet_id AS id,range_name AS range FROM chapter_sheet_sources WHERE course_id=$1 AND topic=$2',[courseId,topic])).rows[0];const imports=(await db().query("SELECT range_name,imported,skipped,created_at FROM sheet_imports WHERE course_id=$1 OR (course_id IS NULL AND $1='cee') ORDER BY created_at DESC LIMIT 10",[courseId])).rows;return json({configured,range:source?.range??range,id:source?.id??id,imports,liveStatus:sheetSourceStatus()});}
   if(path==='admin/sheets/source'&&method==='PUT'){role(u,['admin','editor']);const b=z.object({courseId:slug,topic:slug,id:z.string(),range:z.string()}).parse(await body(req));if(!validSource(b.id,b.range))fail(400,'Enter a spreadsheet ID and bounded range like Questions!A1:O1001');return tx(async c=>{const course=await getCourse(c,b.courseId,true);if(!course||!flatten(course.draft).some(t=>t.id===b.topic))fail(404,'Chapter not found');await c.query('INSERT INTO chapter_sheet_sources(course_id,topic,spreadsheet_id,range_name) VALUES($1,$2,$3,$4) ON CONFLICT(course_id,topic) DO UPDATE SET spreadsheet_id=excluded.spreadsheet_id,range_name=excluded.range_name,updated_at=now()',[b.courseId,b.topic,b.id,b.range]);return json({ok:true})});}
   if(path==='admin/sheets'&&method==='POST'){
    role(u,['admin','editor']);const b=z.object({courseId:slug.default('cee'),topic:slug,license:z.string().trim().min(3).max(500),demo:z.boolean(),preview:z.boolean(),hash:z.string().optional(),id:z.string().optional(),range:z.string().optional(),strictChapter:z.boolean().default(true)}).parse(await body(req));
@@ -300,7 +365,18 @@ async function dispatch(req:NextRequest,p:string[]){
    const recentImports=(await db().query('SELECT range_name,imported,skipped,created_at FROM sheet_imports ORDER BY created_at DESC LIMIT 5')).rows;
    const learners=(await db().query("SELECT count(*)::int count FROM users WHERE role='student' AND NOT disabled")).rows[0].count;
    let dataset=null;try{dataset=getCeeDatasetStats()}catch{}
-   return json({counts,reports,ready,byDifficulty,byTopic,recentImports,learners,dataset,updatedAt:new Date().toISOString()});
+   let liveBank=null;
+   try{
+    const cee=await getCourse(db(),'cee');
+    if(cee){
+     const bank=await loadLiveQuestionBank(cee.id,cee.blueprint);
+     if(bank){
+      const {readiness}=summarizeCoverage(bank.items,cee.blueprint);
+      liveBank={source:bank.source,sourceLabel:bank.sourceLabel,syncedAt:bank.syncedAt,warning:bank.warning??null,readiness};
+     }
+    }
+   }catch(e){liveBank={source:'google-sheet',sourceLabel:'Google Sheet (error)',syncedAt:null,warning:(e as Error).message,readiness:null};}
+   return json({counts,reports,ready,byDifficulty,byTopic,recentImports,learners,dataset,liveBank,sheetStatus:sheetSourceStatus(),updatedAt:new Date().toISOString()});
   }
   if(path==='admin/entitlements'&&method==='POST'){role(u,['admin']);const b=z.object({email:z.string().email().transform(s=>s.toLowerCase()),days:z.number().int().min(1).max(365)}).parse(await body(req));return tx(async c=>{const r=await c.query("INSERT INTO entitlements(user_id,ends_at) SELECT id,now()+make_interval(days=>$2::int) FROM users WHERE email=$1 RETURNING id",[b.email,b.days]);if(!r.rowCount)fail(404,'User not found');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'manual_entitlement',$2)",[u.id,r.rows[0].id]);return json({ok:true})})}
  }
