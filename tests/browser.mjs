@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const base=process.env.APP_ORIGIN||'http://127.0.0.1:3000';
 if(process.env.DEMO_MODE!=='true')throw Error('Disposable demo DB required');
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}: {})});
 const errors=[];
 try{
- const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});
+ const context=await browser.newContext({viewport:{width:1440,height:1000},colorScheme:'light'});
+ const page=await context.newPage();
  const submit=async()=>{await page.getByRole('button',{name:'Submit test'}).click();await page.getByRole('dialog',{name:'Submit this set?'}).getByRole('button',{name:'Submit answers'}).click();await page.getByRole('heading',{name:'Your results'}).waitFor();};
  const choose=async(i)=>{const saved=page.waitForResponse(r=>r.url().includes('/answers/')&&r.request().method()==='PUT');await page.locator('fieldset label').nth(i).click();assert.equal((await saved).ok(),true);};
  page.on('pageerror',e=>errors.push(e.message));
@@ -111,7 +112,7 @@ try{
  await page.goto(base+'/app');
  await page.getByText('Daily question completed.').waitFor();
  await page.locator('.daily-streak-card').getByRole('heading',{name:'1 day streak'}).waitFor();
- const secondTab=await page.context().newPage();
+ const secondTab=await context.newPage();
  await secondTab.goto(base+'/app');
  await secondTab.getByRole('heading',{name:/Hello, Browser/}).waitFor();
  await page.getByRole('button',{name:'Sign out'}).click();

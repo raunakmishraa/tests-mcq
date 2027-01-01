@@ -118,11 +118,12 @@ try{
  await request('attempts','POST',{mode:'mock',requestKey:randomUUID()},s,403);
  await request('admin/entitlements','POST',{email,days:30},admin);
  await request('attempts','POST',{mode:'mock',requestKey:randomUUID()},s,409);
- const raw=readFileSync('public/question-template.csv','utf8').replace('A 3 kg object','Test '+randomUUID()+' A 3 kg object');
+ const importTag='import-'+randomUUID();
+ const raw='topic,stem,A,B,C,D,correct,explanation,source,license,difficulty,demo\nmechanics,Disposable synthetic question '+importTag+'?,One,Two,Three,Four,A,Synthetic explanation,Test fixture,Test fixture,easy,false';
  assert.equal((await request('admin/import','POST',{csv:raw,preview:true},admin)).data.count,1);
  await request('admin/import','POST',{csv:raw,preview:false},admin,201);
  await request('admin/import','POST',{csv:raw,preview:false},admin,409);
- const q=(await request('admin/questions','GET',undefined,admin)).data.questions.find(q=>q.stem.includes(raw.split('Test ')[1].split(' A 3')[0]));
+ const q=(await request('admin/questions','GET',undefined,admin)).data.questions.find(q=>q.stem.includes(importTag));
  assert.equal(q.status,'draft');
  await request('admin/questions/'+q.id+'/transition','POST',{action:'publish'},admin,409);
  await request('admin/questions/'+q.id+'/transition','POST',{action:'review'},admin);
