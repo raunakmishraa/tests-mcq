@@ -28,12 +28,19 @@ export async function isGoogleAuthEnabled():Promise<boolean>{
     return false;
   }
 }
-export async function authClient(){
+export function isSecureCookie(origin?:string):boolean{
+  return process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true||origin?.startsWith('https://')===true;
+}
+export class ProfileConflictError extends Error{
+  constructor(){super('An account with this email already exists using a different sign-in method');this.name='ProfileConflictError';}
+}
+export async function authClient(origin?:string){
   const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_PUBLISHABLE_KEY;
   if(!url||!key)throw Error('Configure Supabase Auth');
+  const secure=isSecureCookie(origin);
   const jar=await cookies();
-  return createServerClient(url,key,{auth:{flowType:'pkce'},cookieOptions:{httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true},cookies:{
-    getAll:()=>jar.getAll(),setAll:values=>{for(const {name,value,options} of values)jar.set(name,value,{...options,httpOnly:true,sameSite:'lax',secure:process.env.COOKIE_SECURE==='true'||process.env.APP_ORIGIN?.startsWith('https://')===true});}
+  return createServerClient(url,key,{auth:{flowType:'pkce'},cookieOptions:{httpOnly:true,sameSite:'lax',secure},cookies:{
+    getAll:()=>jar.getAll(),setAll:values=>{for(const {name,value,options} of values)jar.set(name,value,{...options,httpOnly:true,sameSite:'lax',secure});}
   }});
 }
 export function supabaseAdminClient(){
@@ -46,10 +53,17 @@ export async function linkedProfile(auth:AuthUser){
   if(!auth.email || !auth.email_confirmed_at || auth.is_anonymous)throw Error('Confirmed email required');
   const existing=await db().query('SELECT id,email,name,role,goal,disabled FROM users WHERE auth_user_id=$1',[auth.id]);
   if(existing.rows[0]){const {disabled,...profile}=existing.rows[0];return disabled?null:profile;}
-  const name=typeof auth.user_metadata?.name==='string'?auth.user_metadata.name.trim().slice(0,80):auth.email.split('@')[0];
-  const r=await db().query(`INSERT INTO users(auth_user_id,email,name,password_hash) VALUES($1,$2,$3,NULL)
-    ON CONFLICT(auth_user_id) DO NOTHING RETURNING id,email,name,role,goal`,[auth.id,auth.email.toLowerCase(),name||'Student']);
-  if(r.rows[0])return r.rows[0];
+  const metaName=typeof auth.user_metadata?.name==='string'?auth.user_metadata.name.trim():'';
+  const metaFullName=typeof auth.user_metadata?.full_name==='string'?auth.user_metadata.full_name.trim():'';
+  const name=(metaName||metaFullName||auth.email.split('@')[0]).slice(0,80);
+  try{
+    const r=await db().query(`INSERT INTO users(auth_user_id,email,name,password_hash) VALUES($1,$2,$3,NULL)
+      ON CONFLICT(auth_user_id) DO NOTHING RETURNING id,email,name,role,goal`,[auth.id,auth.email.toLowerCase(),name||'Student']);
+    if(r.rows[0])return r.rows[0];
+  }catch(e){
+    if((e as {code?:string}).code==='23505')throw new ProfileConflictError();
+    throw e;
+  }
   const fresh=await db().query('SELECT id,email,name,role,goal FROM users WHERE auth_user_id=$1 AND NOT disabled',[auth.id]);
   return fresh.rows[0]??null;
 }

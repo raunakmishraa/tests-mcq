@@ -45,8 +45,15 @@ function Auth({signup}:{signup:boolean}){
   let active=true;
   api<{googleEnabled:boolean}>('auth/status').then(r=>{if(active)setGoogleEnabled(r.googleEnabled)}).catch(()=>{}).finally(()=>{if(active)setProviderLoaded(true)});
   const confirmationState=new URLSearchParams(window.location.search).get('confirmation');
-  if(confirmationState==='failed')setErr('The sign-in link expired or could not be verified. Please try again.');
-  if(confirmationState==='disabled')setErr('This account is disabled.');
+  const confirmationMessages:Record<string,string>={
+   failed:'The sign-in link expired or could not be verified. Please try again.',
+   cancelled:'Google sign-in was cancelled. You can try again anytime.',
+   disabled:'This account is disabled.',
+   unverified:'Your email must be verified before signing in.',
+   'email-exists':'An account with this email already exists using a different sign-in method.',
+   unavailable:'Sign-in could not complete because the database is not configured or reachable. Please try again later.',
+  };
+  if(confirmationState&&confirmationMessages[confirmationState])setErr(confirmationMessages[confirmationState]);
   return()=>{active=false};
  },[]);
  const next=()=>safeReturnPath(new URLSearchParams(window.location.search).get('next'));

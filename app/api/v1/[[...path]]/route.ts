@@ -6,7 +6,7 @@ import {getCourse,listCourses,publicCatalog,publicCourse} from '../../../../lib/
 import {createCourseSchema,metadataSchema,structureSchema,flatten,publishIssues,preservesPublished,blankBlueprint,slug} from '../../../../lib/course-model';
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
-import {authClient,linkedProfile,localDemoAuth,supabaseConfigured,isGoogleAuthEnabled} from '../../../../lib/supabase-auth';
+import {authClient,isSecureCookie,linkedProfile,localDemoAuth,ProfileConflictError,supabaseConfigured,isGoogleAuthEnabled} from '../../../../lib/supabase-auth';
 import {scheduleRevision,studyOverview} from '../../../../lib/study-db';
 import {appOrigin,safeReturnPath} from '../../../../lib/auth-policy';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
@@ -19,7 +19,7 @@ class Fault extends Error{constructor(public status:number,message:string){super
 function fail(status:number,message:string):never{throw new Fault(status,message)}
 const uuid=z.string().uuid();
 type User={id:string;email:string;name:string;role:string;goal:string|null};
-async function user(req:NextRequest):Promise<User>{if(!localDemoAuth()){const auth=await authClient();const {data,error}=await auth.auth.getUser();if(error||!data.user)fail(401,'Sign in to continue');if(!data.user.email_confirmed_at||data.user.is_anonymous)fail(403,'Confirm your email to continue');const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return profile;}const s=req.cookies.get('mcq_session')?.value;if(!s)fail(401,'Sign in to continue');const {rows}=await db().query('SELECT u.id,u.email,u.name,u.role,u.goal FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled',[hashToken(s)]);if(!rows[0])fail(401,'Session expired');return rows[0];}
+async function user(req:NextRequest):Promise<User>{if(!localDemoAuth()){const auth=await authClient(appOrigin(req.nextUrl.origin));const {data,error}=await auth.auth.getUser();if(error||!data.user)fail(401,'Sign in to continue');if(!data.user.email_confirmed_at||data.user.is_anonymous)fail(403,'Confirm your email to continue');let profile;try{profile=await linkedProfile(data.user);}catch(e){if(e instanceof ProfileConflictError)fail(409,e.message);throw e;}if(!profile)fail(403,'Account disabled');return profile;}const s=req.cookies.get('mcq_session')?.value;if(!s)fail(401,'Sign in to continue');const {rows}=await db().query('SELECT u.id,u.email,u.name,u.role,u.goal FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled',[hashToken(s)]);if(!rows[0])fail(401,'Session expired');return rows[0];}
 function role(u:User,allowed:string[]){if(!allowed.includes(u.role))fail(403,'Not permitted')}
 async function body(req:NextRequest){const t=await req.text();if(t.length>1_100_000)fail(413,'Request too large');try{return JSON.parse(t)}catch{fail(400,'Invalid JSON')}}
 async function session(u:User,req:NextRequest){const s=token();await tx(async c=>{const old=req.cookies.get('mcq_session')?.value;if(old)await c.query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);await c.query("INSERT INTO sessions VALUES($1,$2,now()+interval '7 days')",[hashToken(s),u.id]);});const r=json({user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal}});r.cookies.set('mcq_session',s,{httpOnly:true,secure:req.nextUrl.protocol==='https:'||process.env.COOKIE_SECURE==='true',sameSite:'lax',path:'/',maxAge:604800});return r}
@@ -45,12 +45,13 @@ async function dispatch(req:NextRequest,p:string[]){
  if(path==='auth/google'&&method==='POST'){
    if(!(await isGoogleAuthEnabled()))fail(503,'Google sign-in is not configured yet');
    const b=z.object({next:z.string().max(200).optional()}).parse(await body(req));
-   const callback=new URL('/auth/callback',appOrigin(req.nextUrl.origin));
-   const client=await authClient();
+   const origin=appOrigin(req.nextUrl.origin);
+   const callback=new URL('/auth/callback',origin);
+   const client=await authClient(origin);
    const {data,error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:callback.toString(),skipBrowserRedirect:true}});
-   if(error||!data.url)fail(503,'Google sign-in is unavailable. Try email instead.');
+   if(error||!data.url){console.error('Google OAuth start failed:',error?.name??'missing_url');fail(503,'Google sign-in is unavailable. Try email instead.');}
    const response=json({url:data.url});
-   response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:callback.protocol==='https:',sameSite:'lax',path:'/auth/callback',maxAge:900});
+   response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:isSecureCookie(origin),sameSite:'lax',path:'/auth/callback',maxAge:900});
    return response;
  }
  if(path==='auth/signup'||path==='auth/login'){
@@ -58,25 +59,26 @@ async function dispatch(req:NextRequest,p:string[]){
   const b=z.object({email:z.string().trim().email().max(254).transform(s=>s.toLowerCase()),password:z.string().min(12).max(128),name:z.string().trim().min(2).max(80).optional(),next:z.string().max(200).optional()}).parse(await body(req));
   await limit('account:'+b.email);
   if(!localDemoAuth()){
-    const client=await authClient();
+    const origin=appOrigin(req.nextUrl.origin);
+    const client=await authClient(origin);
     if(path==='auth/signup'){
       if(!b.name)fail(400,'Name required');
-      const redirect=new URL('/auth/callback',appOrigin(req.nextUrl.origin));
+      const redirect=new URL('/auth/callback',origin);
       const {data,error}=await client.auth.signUp({email:b.email,password:b.password,options:{data:{name:b.name},emailRedirectTo:redirect.toString()}});
       if(error)fail(400,'Registration failed. Try again or sign in.');
-      if(!data.session||!data.user?.email_confirmed_at){const response=json({confirmationRequired:true});response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:redirect.protocol==='https:',sameSite:'lax',path:'/auth/callback',maxAge:900});return response;}
-      const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return json({user:profile});
+      if(!data.session||!data.user?.email_confirmed_at){const response=json({confirmationRequired:true});response.cookies.set('mcq_auth_next',safeReturnPath(b.next),{httpOnly:true,secure:isSecureCookie(origin),sameSite:'lax',path:'/auth/callback',maxAge:900});return response;}
+      let profile;try{profile=await linkedProfile(data.user);}catch(e){if(e instanceof ProfileConflictError)fail(409,e.message);throw e;}if(!profile)fail(403,'Account disabled');return json({user:profile});
     }
     const {data,error}=await client.auth.signInWithPassword({email:b.email,password:b.password});
     if(error||!data.user||!data.user.email_confirmed_at)fail(401,'Invalid credentials or email not confirmed');
-    const profile=await linkedProfile(data.user);if(!profile)fail(403,'Account disabled');return json({user:profile});
+    let profile;try{profile=await linkedProfile(data.user);}catch(e){if(e instanceof ProfileConflictError)fail(409,e.message);throw e;}if(!profile)fail(403,'Account disabled');return json({user:profile});
   }
 
   if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query('INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal',[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
   const r=await db().query('SELECT * FROM users WHERE email=$1 AND NOT disabled',[b.email]);if(!r.rows[0]||!(typeof r.rows[0].password_hash==='string'&&verifyPassword(b.password,r.rows[0].password_hash)))fail(401,'Invalid email or password');return session(r.rows[0],req);
  }
  if(path==='courses'&&method==='GET')return json({courses:await publicCatalog()});
- if(path==='auth/logout'&&method==='POST'){if(!localDemoAuth()){const client=await authClient();const {error}=await client.auth.signOut({scope:'local'});if(error)fail(503,'Unable to sign out');return json({ok:true})}const old=req.cookies.get('mcq_session')?.value;if(old)await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
+ if(path==='auth/logout'&&method==='POST'){if(!localDemoAuth()){const client=await authClient(appOrigin(req.nextUrl.origin));const {error}=await client.auth.signOut({scope:'local'});if(error)fail(503,'Unable to sign out');return json({ok:true})}const old=req.cookies.get('mcq_session')?.value;if(old)await db().query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);const r=json({ok:true});r.cookies.delete('mcq_session');return r;}
  const u=await user(req);
  if(path==='me'&&method==='GET')return json({user:u,demo:demo(),premium:await tx(c=>entitlement(c,u.id))});
  if(path==='me'&&method==='PATCH'){const b=z.object({name:z.string().trim().min(2).max(80),goal:z.enum(['MBBS','BDS','BSc Nursing','BSc Midwifery','BASLP','B Perfusion Technology'])}).parse(await body(req));await db().query('UPDATE users SET name=$1,goal=$2 WHERE id=$3',[b.name,b.goal,u.id]);return json({ok:true})}
