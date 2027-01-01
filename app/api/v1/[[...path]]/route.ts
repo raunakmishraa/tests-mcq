@@ -7,12 +7,14 @@ import {createCourseSchema,metadataSchema,structureSchema,flatten,publishIssues,
 import {blueprint,topics,grade,selectMock,publicItems,expired,Item,Answer,Rule} from '../../../../lib/blueprint';
 import {parseImport,questionSchema,QuestionInput} from '../../../../lib/content';
 import {isSecureCookie,linkedProfile,localDemoAuth,ProfileConflictError,supabaseConfigured,isGoogleAuthEnabled} from '../../../../lib/supabase-auth';
-import {oauthRouteClient} from '../../../../lib/oauth-route';
+import {oauthRouteClient,applyAuthCookies} from '../../../../lib/oauth-route';
+import {validatePublicProfileImage} from '../../../../lib/profile-image';
 import {studyOverview,scheduleRevision} from '../../../../lib/study-db';
 import {appOrigin,safeReturnPath} from '../../../../lib/auth-policy';
 import {PENDING_EXPLANATION,readSheet,sheetSettings,validSource} from '../../../../lib/sheets';
 import {profileUpdateSchema,DIFFICULTY_TO_LEVEL} from '../../../../lib/profile-options';
-import {filterCeeDataset,getCeeDatasetStats,loadCeeDataset} from '../../../../lib/cee-dataset';
+import {nepalDay} from '../../../../lib/daily-practice';
+import {dailyHistory,revisionSnapshotRows,bookmarkRows,recordBookmark,mistakeRows} from '../../../../lib/learning-db';
 import {invalidateSheetBankCache,loadLiveQuestionBank,selectMockFlexible,selectPracticeItems,sheetSourceStatus,summarizeCoverage} from '../../../../lib/question-bank';
 import type {PoolClient} from 'pg';
 export const runtime='nodejs';
@@ -22,7 +24,7 @@ const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'C
 class Fault extends Error{constructor(public status:number,message:string){super(message)}}
 function fail(status:number,message:string):never{throw new Fault(status,message)}
 const uuid=z.string().uuid();
-type User={id:string;email:string;name:string;role:string;goal:string|null;phone?:string|null};
+type User={id:string;email:string;name:string;role:string;goal:string|null;phone?:string|null;image_url?:string|null};
 async function user(req:NextRequest):Promise<User>{
   if(!localDemoAuth()){
     const origin=appOrigin(req.nextUrl.origin);
@@ -36,7 +38,7 @@ async function user(req:NextRequest):Promise<User>{
   }
   const s=req.cookies.get('mcq_session')?.value;
   if(!s)fail(401,'Sign in to continue');
-  const {rows}=await db().query("SELECT u.id,u.email,u.name,u.role,u.goal,to_jsonb(u)->>'phone' AS phone FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled",[hashToken(s)]);
+  const {rows}=await db().query("SELECT u.id,u.email,u.name,u.role,u.goal,to_jsonb(u)->>'phone' AS phone,to_jsonb(u)->>'image_url' AS image_url FROM sessions s JOIN users u ON s.user_id=u.id WHERE token_hash=$1 AND expires_at>now() AND NOT u.disabled",[hashToken(s)]);
   if(!rows[0])fail(401,'Session expired');
   return rows[0];
 }
@@ -46,7 +48,7 @@ async function session(u:User,req:NextRequest){
   const s=token();
   await tx(async c=>{const old=req.cookies.get('mcq_session')?.value;if(old)await c.query('DELETE FROM sessions WHERE token_hash=$1',[hashToken(old)]);await c.query("INSERT INTO sessions VALUES($1,$2,now()+interval '7 days')",[hashToken(s),u.id]);});
   const secure=isSecureCookie(appOrigin(req.nextUrl.origin));
-  const r=json({user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal,phone:u.phone??null}});
+  const r=json({user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal,phone:u.phone??null,image_url:u.image_url??null}});
   r.cookies.set('mcq_session',s,{httpOnly:true,secure,sameSite:'lax',path:'/',maxAge:604800});
   return r;
 }
@@ -54,6 +56,7 @@ async function limit(key:string){const {rows}=await db().query("INSERT INTO auth
 async function own(c:PoolClient,id:string,u:string){const {rows}=await c.query('SELECT * FROM attempts WHERE id=$1 AND user_id=$2 FOR UPDATE',[uuid.parse(id),u]);if(!rows[0])fail(404,'Attempt not found');return rows[0]}
 async function finalize(c:PoolClient,a:any){if(a.result)return a.result;await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[a.user_id]);const out=grade(a.items,a.answers,a.rule);await c.query('UPDATE attempts SET result=$1,submitted_at=now() WHERE id=$2',[JSON.stringify(out),a.id]);await scheduleRevision(c,a);a.result=out;a.submitted_at=new Date();return out;}
 const allowedDemo=()=>demo();
+const usesLiveCee=(courseId:string)=>courseId==='cee'&&!(demo()&&process.env.QUESTION_SOURCE==='db');
 async function entitlement(c:PoolClient,u:string){return (await c.query('SELECT 1 FROM entitlements WHERE user_id=$1 AND starts_at<=now() AND ends_at>now() AND NOT revoked LIMIT 1',[u])).rowCount!==0}
 async function insertQuestion(c:PoolClient,q:QuestionInput,u:User,bankId=blueprint.id as string){
   if(q.demo&&!demo())fail(400,'Demo imports disabled');
@@ -73,7 +76,7 @@ async function dispatch(req:NextRequest,p:string[]){
    if(!ready||!process.env.DATABASE_URL)return json({status:'unavailable',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()},503);
    try{
     appOrigin(req.nextUrl.origin);
-    const {rows}=await db().query("SELECT EXISTS(SELECT 1 FROM public.course_catalog) AND to_regclass('public.users') IS NOT NULL AND to_regclass('public.attempts') IS NOT NULL AS ready");
+    const {rows}=await db().query("SELECT EXISTS(SELECT 1 FROM public.course_catalog) AND to_regclass('public.users') IS NOT NULL AND to_regclass('public.attempts') IS NOT NULL AND to_regclass('public.mistake_dismissals') IS NOT NULL AND to_regclass('public.daily_mcq_history') IS NOT NULL AND EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='image_url') AS ready");
     return json({status:rows[0]?.ready?'ok':'unavailable',demo:demo(),auth:localDemoAuth()?'local-demo':'supabase',supabaseConfigured:supabaseConfigured()},rows[0]?.ready?200:503);
    }catch{return json({status:'unavailable'},503)}
  }
@@ -81,9 +84,10 @@ async function dispatch(req:NextRequest,p:string[]){
  if(path==='auth/session'&&method==='GET'){
    try{
      const u=await user(req);
-     return json({authenticated:true,user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal,phone:u.phone??null}});
-   }catch{
-     return json({authenticated:false});
+     return json({authenticated:true,user:{id:u.id,name:u.name,email:u.email,role:u.role,goal:u.goal,phone:u.phone??null,image_url:u.image_url??null}});
+   }catch(e){
+     if(e instanceof Fault && [401,403].includes(e.status))return json({authenticated:false});
+     throw e;
    }
  }
  if(path==='auth/google'&&method==='POST'){
@@ -118,8 +122,8 @@ async function dispatch(req:NextRequest,p:string[]){
     let profile;try{profile=await linkedProfile(data.user);}catch(e){if(e instanceof ProfileConflictError)fail(409,e.message);throw e;}if(!profile)fail(403,'Account disabled');return apply(json({user:profile}));
   }
 
-  if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query("INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal,to_jsonb(users)->>'phone' AS phone",[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
-  const r=await db().query("SELECT *,to_jsonb(users)->>'phone' AS phone FROM users WHERE email=$1 AND NOT disabled",[b.email]);if(!r.rows[0]||!(typeof r.rows[0].password_hash==='string'&&verifyPassword(b.password,r.rows[0].password_hash)))fail(401,'Invalid email or password');return session(r.rows[0],req);
+  if(path==='auth/signup'){if(!demo())fail(503,'Registration disabled until email verification is configured');if(!b.name)fail(400,'Name required');const r=await db().query("INSERT INTO users(email,name,password_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id,email,name,role,goal,to_jsonb(users)->>'phone' AS phone,to_jsonb(users)->>'image_url' AS image_url",[b.email,b.name,hashPassword(b.password)]);if(!r.rows[0])fail(409,'Account already exists');return session(r.rows[0],req);}
+  const r=await db().query("SELECT *,to_jsonb(users)->>'phone' AS phone,to_jsonb(users)->>'image_url' AS image_url FROM users WHERE email=$1 AND NOT disabled",[b.email]);if(!r.rows[0]||!(typeof r.rows[0].password_hash==='string'&&verifyPassword(b.password,r.rows[0].password_hash)))fail(401,'Invalid email or password');return session(r.rows[0],req);
  }
  if(path==='courses'&&method==='GET')return json({courses:await publicCatalog()});
  if(path==='auth/logout'&&method==='POST'){
@@ -140,8 +144,14 @@ async function dispatch(req:NextRequest,p:string[]){
  if(path==='me'&&method==='GET')return json({user:u,demo:demo(),premium:await tx(c=>entitlement(c,u.id))});
  if(path==='me'&&method==='PATCH'){
    const b=profileUpdateSchema.parse(await body(req));
-   await db().query('UPDATE users SET name=$1,goal=$2,phone=$3 WHERE id=$4',[b.name,b.goal,b.phone??null,u.id]);
-   return json({ok:true,user:{...u,name:b.name,goal:b.goal,phone:b.phone??null}});
+   let imageUrl=u.image_url??null;
+   if(b.imageUrl!==undefined&&b.imageUrl!==imageUrl){
+     if(b.imageUrl)await limit("profile-image:"+u.id);
+     try{imageUrl=b.imageUrl?await validatePublicProfileImage(b.imageUrl):null;}
+     catch{fail(400,'Enter a valid public HTTPS image URL (PNG, JPG, GIF, WebP or AVIF) without redirects');}
+   }
+   await db().query('UPDATE users SET name=$1,goal=$2,phone=$3,image_url=$4 WHERE id=$5',[b.name,b.goal,b.phone??null,imageUrl,u.id]);
+   return json({ok:true,user:{...u,name:b.name,goal:b.goal,phone:b.phone??null,image_url:imageUrl}});
  }
  if(path==='study'&&method==='GET'){
    const course=await getCourse(db(),'cee');
@@ -153,10 +163,12 @@ async function dispatch(req:NextRequest,p:string[]){
   const b=z.object({dailyTarget:z.number().int().min(1).max(40),examDate:z.string().date().nullable()}).parse(await body(req));
   await db().query('INSERT INTO study_settings(user_id,daily_target,exam_date) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET daily_target=excluded.daily_target,exam_date=excluded.exam_date',[u.id,b.dailyTarget,b.examDate]);return json({ok:true});
  }
- if(path==='study/revision'&&method==='GET'){
-  const {rows}=await db().query(`SELECT q.id,q.topic,q.stem,r.due_date::text,r.interval_days FROM revision_items r JOIN questions q ON q.id=r.question_id WHERE r.user_id=$1 AND q.status='published' AND q.blueprint_id=$2 AND (NOT q.demo OR $3) ORDER BY r.due_date,q.id LIMIT 200`,[u.id,blueprint.id,demo()]);
-  return json({items:rows});
+ if(path==='daily'&&method==='GET')return tx(async c=>json(await dailyHistory(c,u.id)));
+ if(path==='daily'&&method==='POST'){
+  const b=z.object({selected:z.number().int().min(0).max(3)}).parse(await body(req));
+  return tx(async c=>{await c.query('INSERT INTO daily_mcq_history(user_id,day,selected) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[u.id,nepalDay(),b.selected]);return json(await dailyHistory(c,u.id));});
  }
+ if(path==='study/revision'&&method==='GET')return tx(async c=>json({items:await revisionSnapshotRows(c,u.id)}));
  if(path==='catalog'&&method==='GET'){
   const course=await getCourse(db(),req.nextUrl.searchParams.get('courseId')??'cee');
   if(!course||course.status!=='available')fail(404,'Course not available');
@@ -190,7 +202,7 @@ async function dispatch(req:NextRequest,p:string[]){
   const {rows}=await db().query('SELECT id,stem,demo FROM questions '+where+' ORDER BY created_at,id LIMIT 20 OFFSET $4',[...args,(page-1)*20]);const total=(await db().query('SELECT count(*)::int total FROM questions '+where,args)).rows[0].total;
   return json({questions:rows,total,page,pageSize:20,source:'database'});
  }
- if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT a.id,a.mode,a.started_at,a.expires_at,a.submitted_at,a.result,jsonb_array_length(a.items) AS count,c.id AS course_id,c.short_name AS course_name FROM attempts a LEFT JOIN course_catalog c ON c.blueprint_id=a.blueprint_id WHERE a.user_id=$1 ORDER BY a.started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
+ if(path==='attempts'&&method==='GET'){const {rows}=await db().query('SELECT a.id,a.mode,a.started_at,a.expires_at,a.submitted_at,a.result,a.original_attempt_id,jsonb_array_length(a.items) AS count,c.id AS course_id,c.short_name AS course_name FROM attempts a LEFT JOIN course_catalog c ON c.blueprint_id=a.blueprint_id WHERE a.user_id=$1 ORDER BY a.started_at DESC LIMIT 100',[u.id]);return json({attempts:rows});}
  if(path==='attempts'&&method==='POST'){
   const b=z.object({mode:z.enum(['practice','mock','sample']),topic:z.string().optional(),subject:z.string().optional(),count:z.number().int().min(1).max(40).default(10),revision:z.boolean().default(false),courseId:z.string().default('cee'),questionId:uuid.optional(),requestKey:uuid}).parse(await body(req));
   return tx(async c=>{
@@ -208,35 +220,54 @@ async function dispatch(req:NextRequest,p:string[]){
 
    const liveBank=b.revision?null:await loadLiveQuestionBank(course.id,config).catch(err=>fail(503,(err as Error).message));
    let items:Item[];
-   if(liveBank){
+   if(b.revision){
+    const {rows}=await c.query("SELECT i.item FROM revision_items r JOIN attempts a ON a.id=r.last_attempt_id AND a.user_id=r.user_id CROSS JOIN LATERAL jsonb_array_elements(a.items) AS i(item) WHERE r.user_id=$1 AND a.blueprint_id=$2 AND i.item->>'id'=r.question_id::text AND r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date ORDER BY r.due_date LIMIT $3",[u.id,course.blueprintId,b.count]);
+    items=rows.map(r=>r.item);if(items.length!==b.count)fail(409,'Not enough due revision questions');
+    if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock' AND original_attempt_id IS NULL",[u.id]);if(used.rows[0].n+items.length>10)fail(403,'Daily free allowance reached');}
+   } else if(liveBank){
     if(b.mode==='mock'){
      try{
       const picked=selectMockFlexible(liveBank.items.filter(q=>!q.demo),config);
-      items=picked.items.map(({id,topic,subject,stem,options,correct,explanation,source,demo})=>({id,topic,subject,stem,options,correct,explanation,source,demo}));
+      items=picked.items.map(({id,topic,subject,stem,options,correct,explanation,source,demo,level,difficulty})=>({id,topic,subject,stem,options,correct,explanation,source,demo,level,difficulty}));
      }catch(e){fail(409,(e as Error).message)}
     } else {
      const count=b.mode==='sample'?10:b.count;
      const picked=selectPracticeItems(liveBank.items,{subject:b.subject,topic:b.topic,count,questionId:b.questionId,includeDemo:demo()||b.mode==='sample'});
      if(picked.length<count)fail(409,'Not enough questions in this selection ('+picked.length+' available)');
      if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');
-     if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}
-     items=picked.map(({id,topic,subject,stem,options,correct,explanation,source,demo})=>({id,topic,subject,stem,options,correct,explanation,source,demo}));
+     if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock' AND original_attempt_id IS NULL",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}
+     items=picked.map(({id,topic,subject,stem,options,correct,explanation,source,demo,level,difficulty})=>({id,topic,subject,stem,options,correct,explanation,source,demo,level,difficulty}));
     }
    } else {
     const weights=topicMap.map(({id,weight})=>({id,weight}));
     const selectedTopics=topicMap.filter(t=>(!b.topic||t.id===b.topic)&&(!b.subject||t.subject===b.subject)).map(t=>t.id);
-    const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo';
+    const selectColumns='q.id,q.topic,q.stem,q.options,q.correct,q.explanation,q.source,q.demo,q.level,q.difficulty';
     const {rows}=b.mode==='mock'
      ?await c.query(`SELECT item.* FROM jsonb_to_recordset($2::jsonb) w(id text,weight int) CROSS JOIN LATERAL (SELECT ${selectColumns} FROM questions q WHERE q.blueprint_id=$1 AND q.topic=w.id AND q.status='published' AND NOT q.demo ORDER BY random() LIMIT w.weight) item`,[course.blueprintId,JSON.stringify(weights)])
      :await c.query(`SELECT ${selectColumns} FROM questions q LEFT JOIN revision_items r ON r.question_id=q.id AND r.user_id=$5 WHERE q.blueprint_id=$1 AND q.status='published' AND (NOT q.demo OR $2) AND q.topic=ANY($3::text[]) AND (NOT $4::boolean OR q.demo) AND (NOT $6::boolean OR r.due_date<=(now() AT TIME ZONE 'Asia/Kathmandu')::date) AND ($8::uuid IS NULL OR q.id=$8::uuid) ORDER BY CASE WHEN $6 THEN r.due_date END NULLS LAST,random() LIMIT $7`,[course.blueprintId,demo(),selectedTopics,b.mode==='sample',u.id,b.revision,b.mode==='sample'?10:b.count,b.questionId??null]);
     const bank:Item[]=rows.map(r=>({...r,subject:topicMap.find(t=>t.id===r.topic)?.subject??'unknown'}));
     if(b.mode==='mock'){try{items=selectMock(bank,weights)}catch(e){fail(409,(e as Error).message)}}
-    else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock'",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
+    else {const count=b.mode==='sample'?10:b.count;if(bank.length<count)fail(409,'Not enough published questions for this selection');if(!premium&&count>10)fail(403,'Free practice is limited to 10 questions per day');if(!premium){const used=await c.query("SELECT coalesce(sum(jsonb_array_length(items)),0)::int AS n FROM attempts WHERE user_id=$1 AND (started_at AT TIME ZONE 'Asia/Kathmandu')::date=(now() AT TIME ZONE 'Asia/Kathmandu')::date AND mode!='mock' AND original_attempt_id IS NULL",[u.id]);if(used.rows[0].n+count>10)fail(403,'Daily free allowance reached');}items=bank.slice(0,count);}
    }
-   const seconds=b.mode==='mock'?config.durationSeconds:b.mode==='sample'?600:null;
+   const seconds=Math.max(1,Math.round(config.durationSeconds*items.length/config.questionCount));
    const rule:Rule={correct:config.correct,incorrect:config.incorrect,unanswered:config.unanswered};
    const revision=(await c.query("SELECT id FROM blueprint_revisions WHERE course_id=$1 AND revision=$2",[course.id,course.revision])).rows[0];if(!revision)fail(503,"Published blueprint missing");
    const r=await c.query("INSERT INTO attempts(user_id,blueprint_id,mode,request_key,expires_at,items,rule,blueprint_revision_id) VALUES($1,$2,$3,$4,CASE WHEN $5::int IS NULL THEN NULL ELSE now()+make_interval(secs=>$5::int) END,$6,$7,$8) RETURNING id",[u.id,course.blueprintId,b.mode,b.requestKey,seconds,JSON.stringify(items),JSON.stringify(rule),revision.id]);
+   return json({id:r.rows[0].id},201);
+  });
+ }
+ if(p[0]==='attempts'&&p[1]&&p[2]==='retake'&&method==='POST'){
+  const b=z.object({requestKey:uuid}).parse(await body(req));
+  return tx(async c=>{
+   const prior=await own(c,p[1],u.id);if(!prior.submitted_at)fail(409,'Submit the original set first');
+   await c.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
+   const previous=await c.query('SELECT id FROM attempts WHERE user_id=$1 AND request_key=$2',[u.id,b.requestKey]);if(previous.rows[0])return json({id:previous.rows[0].id});
+   if(prior.mode==='mock'&&!await entitlement(c,u.id))fail(403,'Full mock retakes require an active entitlement');
+   if(prior.mode==='sample'&&!demo())fail(403,'Sample disabled');
+   const cfg=(await c.query('SELECT config FROM blueprint_revisions WHERE id=$1',[prior.blueprint_revision_id])).rows[0]?.config??(await c.query('SELECT config FROM blueprints WHERE id=$1',[prior.blueprint_id])).rows[0]?.config;
+   if(!cfg)fail(503,'Original blueprint unavailable');
+   const seconds=Math.max(1,Math.round(cfg.durationSeconds*prior.items.length/cfg.questionCount));
+   const r=await c.query('INSERT INTO attempts(user_id,blueprint_id,mode,request_key,expires_at,items,rule,blueprint_revision_id,original_attempt_id) VALUES($1,$2,$3,$4,now()+make_interval(secs=>$5::int),$6,$7,$8,$9) RETURNING id',[u.id,prior.blueprint_id,prior.mode,b.requestKey,seconds,JSON.stringify(prior.items),JSON.stringify(prior.rule),prior.blueprint_revision_id,prior.original_attempt_id??prior.id]);
    return json({id:r.rows[0].id},201);
   });
  }
@@ -253,10 +284,11 @@ async function dispatch(req:NextRequest,p:string[]){
   if(method==='GET'&&p[2]==='results'){if(!a.submitted_at)fail(409,'Submit first');return json({result:a.result,items:a.items,answers:a.answers,mode:a.mode});}
   fail(404,'Unknown attempt operation');
  });
- if(path==='bookmarks'&&method==='GET'){const {rows}=await db().query("SELECT q.id,q.stem,q.topic FROM bookmarks b JOIN questions q ON q.id=b.question_id WHERE b.user_id=$1 AND q.status='published' AND (NOT q.demo OR $2)",[u.id,demo()]);return json({bookmarks:rows})}
- if(p[0]==='bookmarks'&&p[1]&&['POST','DELETE'].includes(method)){const id=uuid.parse(p[1]);if(method==='POST')await db().query("INSERT INTO bookmarks(user_id,question_id) SELECT $1,id FROM questions WHERE id=$2 AND status='published' AND (NOT demo OR $3) ON CONFLICT DO NOTHING",[u.id,id,demo()]);else await db().query('DELETE FROM bookmarks WHERE user_id=$1 AND question_id=$2',[u.id,id]);return json({ok:true})}
- if(path==='mistakes'&&method==='GET'){const {rows}=await db().query("SELECT items,answers FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL ORDER BY submitted_at DESC LIMIT 100",[u.id]);const seen=new Set<string>();const mistakes=[];for(const a of rows)for(const i of a.items as Item[]){if(seen.has(i.id))continue;seen.add(i.id);const selected=a.answers[i.id]?.selected;if(selected!=null&&selected!==i.correct)mistakes.push({id:i.id,stem:i.stem,topic:i.topic,options:i.options,correct:i.correct,explanation:i.explanation,selected});}return json({mistakes})}
- if(path==='reports'&&method==='POST'){const b=z.object({questionId:uuid,reason:z.string().trim().min(5).max(1000)}).parse(await body(req));await db().query("INSERT INTO reports(user_id,question_id,reason) SELECT $1,id,$3 FROM questions WHERE id=$2 AND (NOT demo OR $4) AND (status='published' OR EXISTS(SELECT 1 FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL AND items @> $5::jsonb))",[u.id,b.questionId,b.reason,demo(),JSON.stringify([{id:b.questionId}])]);return json({ok:true})}
+ if(path==='bookmarks'&&method==='GET')return tx(async c=>json({bookmarks:await bookmarkRows(c,u.id,demo())}));
+ if(p[0]==='bookmarks'&&p[1]&&['POST','DELETE'].includes(method)){const id=uuid.parse(p[1]);if(method==='POST')await tx(async c=>{if(!await recordBookmark(c,u.id,id,demo()))fail(404,'Question not available');});else await db().query('DELETE FROM bookmarks WHERE user_id=$1 AND question_id=$2',[u.id,id]);return json({ok:true})}
+ if(path==='mistakes'&&method==='GET'){const filters=z.object({setId:z.string().max(36).optional(),subject:z.string().max(100).optional(),topic:z.string().max(100).optional(),courseId:z.string().max(100).optional()}).parse(Object.fromEntries(req.nextUrl.searchParams));return tx(async c=>json({mistakes:await mistakeRows(c,u.id,filters)}));}
+ if(p[0]==='mistakes'&&p[1]&&method==='DELETE'){const id=uuid.parse(p[1]);await db().query("INSERT INTO mistake_dismissals(user_id,question_id) SELECT $1,$2 FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL AND items @> $3::jsonb LIMIT 1 ON CONFLICT(user_id,question_id) DO UPDATE SET dismissed_at=now()",[u.id,id,JSON.stringify([{id}])]);return json({ok:true})}
+ if(path==='reports'&&method==='POST'){const b=z.object({questionId:uuid,reason:z.string().trim().min(5).max(1000)}).parse(await body(req));const r=await db().query("INSERT INTO reports(user_id,question_id,reason) SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM questions WHERE id=$2 AND status='published' AND (NOT demo OR $4)) OR EXISTS(SELECT 1 FROM attempts WHERE user_id=$1 AND submitted_at IS NOT NULL AND items @> $5::jsonb)",[u.id,b.questionId,b.reason,demo(),JSON.stringify([{id:b.questionId}])]);if(!r.rowCount)fail(404,'Question not available');return json({ok:true})}
  if(p[0]==='admin'){
   role(u,['admin','editor','reviewer']);
   if(path==='admin/courses'&&method==='GET')return json({courses:await listCourses()});
@@ -273,36 +305,13 @@ async function dispatch(req:NextRequest,p:string[]){
    });
   }
   if(path==='admin/dataset/cee'&&method==='GET'){
-   role(u,['admin','editor','reviewer']);
-   const q=req.nextUrl.searchParams.get('q')??'';
-   const subject=req.nextUrl.searchParams.get('subject')??'';
-   const level=req.nextUrl.searchParams.get('level')??'';
-   const topic=req.nextUrl.searchParams.get('topic')??'';
-   const page=z.coerce.number().int().min(1).max(1000).default(1).parse(req.nextUrl.searchParams.get('page')??undefined);
-   const pageSize=z.coerce.number().int().min(5).max(50).default(15).parse(req.nextUrl.searchParams.get('pageSize')??undefined);
-   try{return json(filterCeeDataset({q,subject,topic,level,page,pageSize}))}catch(e){fail(500,'Dataset unavailable: '+(e as Error).message)}
+   const course=await getCourse(db(),'cee');if(!course)fail(404,'Course not found');
+   const bank=await loadLiveQuestionBank(course.id,course.blueprint);if(!bank)fail(503,'Live sheet unavailable');
+   const {q,subject,topic,level}=z.object({q:z.string().max(200).default(''),subject:z.string().max(80).default(''),topic:z.string().max(80).default(''),level:z.string().max(40).default('')}).parse(Object.fromEntries(req.nextUrl.searchParams)),page=z.coerce.number().int().min(1).max(1000).default(1).parse(req.nextUrl.searchParams.get('page')??undefined),pageSize=z.coerce.number().int().min(5).max(50).default(15).parse(req.nextUrl.searchParams.get('pageSize')??undefined);
+   const items=bank.items.filter(i=>(!subject||subject==='all'||i.subjectName.toLowerCase()===subject.toLowerCase())&&(!topic||i.topic===topic)&&(!level||level==='all'||i.level.toLowerCase()===level.toLowerCase())&&(!q||[i.stem,i.questionCode,i.subtopic].join(' ').toLowerCase().includes(q.toLowerCase()))).map(i=>({...i,subject:i.subjectName}));
+   return json({items:items.slice((page-1)*pageSize,page*pageSize),total:items.length,page,pageSize,stats:{total:bank.items.length}});
   }
-  if(path==='admin/dataset/cee'&&method==='POST'){
-   role(u,['admin','editor']);
-   const b=z.object({courseId:slug.default('cee'),subject:z.string().max(40).optional(),level:z.string().max(40).optional(),demo:z.boolean().default(false),license:z.string().trim().min(3).max(500).default('Original / PEA-CEE-1000 editorial set')}).parse(await body(req));
-   if(b.demo&&!demo())fail(400,'Demo imports disabled');
-   const course=await getCourse(db(),b.courseId);if(!course)fail(404,'Course not found');
-   const {rows}=loadCeeDataset();
-   const selected=rows.filter(r=>(!b.subject||b.subject==='all'||r.subject.toLowerCase()===b.subject.toLowerCase())&&(!b.level||b.level==='all'||r.level.toLowerCase()===b.level.toLowerCase()));
-   if(!selected.length)fail(400,'No dataset questions match your selection');
-   return tx(async c=>{
-     let imported=0;
-     for(const q of selected){
-       const r=await c.query(
-         'INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint,question_code,subject,subtopic,question_type,source_item,level) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) ON CONFLICT DO NOTHING RETURNING id',
-         [course.blueprintId,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,b.license,q.difficulty,b.demo,u.id,hashToken(q.stem.trim().toLowerCase()),q.questionCode||null,q.subject||null,q.subtopic||null,q.questionType||null,q.sourceItem||null,q.level]
-       );
-       if(r.rowCount){imported++;await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'dataset_draft_created',$2)",[u.id,r.rows[0].id]);}
-     }
-     await c.query('INSERT INTO sheet_imports(actor_id,range_name,imported,skipped,course_id,topic) VALUES($1,$2,$3,$4,$5,$6)',[u.id,'PEA-CEE-1000',imported,selected.length-imported,b.courseId,b.subject&&b.subject!=='all'?b.subject:null]);
-     return json({imported,skipped:selected.length-imported,total:selected.length},201);
-   });
-  }
+  if(path==='admin/dataset/cee'&&method==='POST')fail(405,'CEE questions are managed in Google Sheets, not imported into the database');
   if(path==='admin/sheets/status'&&method==='GET'){
    role(u,['admin','editor','reviewer']);
    return json(sheetSourceStatus());
@@ -328,6 +337,7 @@ async function dispatch(req:NextRequest,p:string[]){
    if((b.id!==undefined||b.range!==undefined)&&(!b.id||!b.range||!validSource(b.id,b.range)))fail(400,'Enter a valid spreadsheet ID and bounded range');let fetched:Awaited<ReturnType<typeof readSheet>>;try{fetched=await readSheet({...b,strictChapter:b.strictChapter},b.id&&b.range?{id:b.id,range:b.range}:saved)}catch(e){fail(400,(e as Error).message)}
    const {rows,range}=fetched,hash=hashToken(b.courseId+':'+b.topic+':'+fetched.hash);
    if(b.preview)return json({count:rows.length,hash,preview:rows.slice(0,5).map(r=>r.question),missingExplanations:rows.filter(r=>r.question.explanation===PENDING_EXPLANATION).length});
+   if(usesLiveCee(course.id))fail(405,'CEE questions are managed directly in Google Sheets');
    if(b.hash!==hash)fail(409,'Sheet or destination changed after preview. Preview again.');
    return tx(async c=>{let imported=0;for(const {question:q,key} of rows){const level=q.level??DIFFICULTY_TO_LEVEL[q.difficulty];const r=await c.query('INSERT INTO questions(blueprint_id,topic,stem,options,correct,explanation,source,license,difficulty,demo,author_id,fingerprint,sheet_source_key,question_code,subject,subtopic,question_type,source_item,level) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT DO NOTHING RETURNING id',[course.blueprintId,q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,u.id,hashToken(q.stem.trim().toLowerCase()),key,q.questionCode??null,q.subject??null,q.subtopic??null,q.questionType??null,q.sourceItem??null,level]);if(r.rowCount){imported++;await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'sheet_draft_created',$2)",[u.id,r.rows[0].id]);}}
     await c.query('INSERT INTO sheet_imports(actor_id,range_name,imported,skipped,course_id,topic) VALUES($1,$2,$3,$4,$5,$6)',[u.id,range,imported,rows.length-imported,b.courseId,b.topic]);return json({imported,skipped:rows.length-imported},201);
@@ -349,8 +359,8 @@ async function dispatch(req:NextRequest,p:string[]){
    const total=(await db().query('SELECT count(*)::int n FROM questions '+where.replaceAll('$4','$3').replaceAll('$5','$4').replaceAll('$6','$5').replaceAll('$7','$6'),[filters.status,filters.q,course.blueprintId,topic,diffFilter,filters.subject])).rows[0].n;
    return json({questions:rows,total,page:filters.page,pageSize:50});
   }
-  if(path==='admin/questions'&&method==='POST'){role(u,['admin','editor']);const raw=await body(req),q=questionSchema.parse(raw);return tx(async c=>{const course=await getCourse(c,raw.courseId??'cee');if(!course||!flatten(course.draft).some(t=>t.id===q.topic))fail(400,'Unknown chapter');return json({id:await insertQuestion(c,q,u,course.blueprintId)},201)});}
-  if(path==='admin/import'&&method==='POST'){role(u,['admin','editor']);const b=z.object({csv:z.string().max(2_500_000),preview:z.boolean().default(true),courseId:slug.default('cee')}).parse(await body(req));const course=await getCourse(db(),b.courseId);if(!course)fail(404,'Course not found');let rows:QuestionInput[];try{rows=parseImport(b.csv,flatten(course.draft).map(t=>t.id),{demo:false})}catch(e){fail(400,(e as Error).message)}if(b.preview)return json({count:rows.length,preview:rows.slice(0,5)});return tx(async c=>{for(const q of rows)await insertQuestion(c,q,u,course.blueprintId);return json({count:rows.length},201)});}
+  if(path==='admin/questions'&&method==='POST'){role(u,['admin','editor']);const raw=await body(req),q=questionSchema.parse(raw);return tx(async c=>{const course=await getCourse(c,raw.courseId??'cee');if(!course||!flatten(course.draft).some(t=>t.id===q.topic))fail(400,'Unknown chapter');if(usesLiveCee(course.id))fail(405,'CEE questions are managed directly in Google Sheets');return json({id:await insertQuestion(c,q,u,course.blueprintId)},201)});}
+  if(path==='admin/import'&&method==='POST'){role(u,['admin','editor']);const b=z.object({csv:z.string().max(2_500_000),preview:z.boolean().default(true),courseId:slug.default('cee')}).parse(await body(req));const course=await getCourse(db(),b.courseId);if(!course)fail(404,'Course not found');if(usesLiveCee(course.id)&&!b.preview)fail(405,'CEE questions are managed directly in Google Sheets');let rows:QuestionInput[];try{rows=parseImport(b.csv,flatten(course.draft).map(t=>t.id),{demo:false})}catch(e){fail(400,(e as Error).message)}if(b.preview)return json({count:rows.length,preview:rows.slice(0,5)});return tx(async c=>{for(const q of rows)await insertQuestion(c,q,u,course.blueprintId);return json({count:rows.length},201)});}
   if(p[1]==='questions'&&p[2]&&method==='PATCH'){role(u,['admin','editor']);const id=uuid.parse(p[2]);const q=questionSchema.parse(await body(req));if(q.demo&&!demo())fail(400,'Demo content disabled');const level=q.level??DIFFICULTY_TO_LEVEL[q.difficulty];return tx(async c=>{const bank=(await c.query('SELECT c.draft_config FROM course_catalog c JOIN questions q ON q.blueprint_id=c.blueprint_id WHERE q.id=$1',[id])).rows[0];if(!bank||!flatten(bank.draft_config).some(t=>t.id===q.topic))fail(400,'Unknown chapter');const r=await c.query("UPDATE questions SET topic=$1,stem=$2,options=$3,correct=$4,explanation=$5,source=$6,license=$7,difficulty=$8,demo=$9,fingerprint=$10,question_code=$14,subject=$15,subtopic=$16,level=$17 WHERE id=$11 AND status='draft' AND (author_id=$12 OR $13='admin') RETURNING id",[q.topic,q.stem,JSON.stringify(q.options),q.correct,q.explanation,q.source,q.license,q.difficulty,q.demo,hashToken(q.stem.trim().toLowerCase()),id,u.id,u.role,q.questionCode??null,q.subject??null,q.subtopic??null,level]);if(!r.rowCount)fail(409,'Only owned drafts may be edited');await c.query("INSERT INTO audit_events(actor_id,action,entity_id) VALUES($1,'draft_updated',$2)",[u.id,id]);return json({ok:true})});}
   if(p[1]==='questions'&&p[2]&&p[3]==='transition'&&method==='POST'){
    const id=uuid.parse(p[2]);const b=z.object({action:z.enum(['review','approve','reject','publish','retire'])}).parse(await body(req));
@@ -359,19 +369,19 @@ async function dispatch(req:NextRequest,p:string[]){
   if(path==='admin/overview'&&method==='GET'){
    const counts=(await db().query('SELECT status,count(*)::int AS count FROM questions GROUP BY status')).rows;
    const reports=(await db().query('SELECT id,question_id,reason,status FROM reports ORDER BY created_at DESC LIMIT 100')).rows;
-   const ready=(await db().query("SELECT topic,count(*)::int AS count FROM questions WHERE status='published' AND blueprint_id=$1 AND NOT demo GROUP BY topic",[blueprint.id])).rows;
-   const byDifficulty=(await db().query('SELECT difficulty,count(*)::int AS count FROM questions GROUP BY difficulty')).rows;
-   const byTopic=(await db().query('SELECT topic,count(*)::int AS count FROM questions WHERE blueprint_id=$1 GROUP BY topic',[blueprint.id])).rows;
+   let ready=(await db().query("SELECT topic,count(*)::int AS count FROM questions WHERE status='published' AND blueprint_id=$1 AND NOT demo GROUP BY topic",[blueprint.id])).rows;
+   let byDifficulty=(await db().query('SELECT difficulty,count(*)::int AS count FROM questions GROUP BY difficulty')).rows;
+   let byTopic=(await db().query('SELECT topic,count(*)::int AS count FROM questions WHERE blueprint_id=$1 GROUP BY topic',[blueprint.id])).rows;
    const recentImports=(await db().query('SELECT range_name,imported,skipped,created_at FROM sheet_imports ORDER BY created_at DESC LIMIT 5')).rows;
    const learners=(await db().query("SELECT count(*)::int count FROM users WHERE role='student' AND NOT disabled")).rows[0].count;
-   let dataset=null;try{dataset=getCeeDatasetStats()}catch{}
+   const dataset=null;
    let liveBank=null;
    try{
     const cee=await getCourse(db(),'cee');
     if(cee){
      const bank=await loadLiveQuestionBank(cee.id,cee.blueprint);
      if(bank){
-      const {readiness}=summarizeCoverage(bank.items,cee.blueprint);
+      const {readiness,counts:coverage}=summarizeCoverage(bank.items,cee.blueprint); ready=coverage;byTopic=coverage;byDifficulty=Object.entries(bank.items.reduce<Record<string,number>>((a,i)=>{a[i.difficulty]=(a[i.difficulty]??0)+1;return a},{})).map(([difficulty,count])=>({difficulty,count}));
       liveBank={source:bank.source,sourceLabel:bank.sourceLabel,syncedAt:bank.syncedAt,warning:bank.warning??null,readiness};
      }
     }
@@ -382,5 +392,6 @@ async function dispatch(req:NextRequest,p:string[]){
  }
  fail(404,'Route not found');
 }
-async function handle(req:NextRequest,{params}:{params:Promise<{path?:string[]}>}){try{return await dispatch(req,(await params).path??[])}catch(e){if(e instanceof Fault)return json({error:e.message},e.status);if(e instanceof ZodError)return json({error:e.issues.map(i=>i.path.join('.')+': '+i.message).join('; ')},400);if((e as {code?:string}).code==='23505')return json({error:'Duplicate record or question; import rolled back'},409);console.error('API failure',e instanceof Error?e.name:'unknown');return json({error:'Service unavailable. Check database configuration.'},503)}}
+async function handleResponse(req:NextRequest,{params}:{params:Promise<{path?:string[]}>}){try{return await dispatch(req,(await params).path??[])}catch(e){if(e instanceof Fault)return json({error:e.message},e.status);if(e instanceof ZodError)return json({error:e.issues.map(i=>i.path.join('.')+': '+i.message).join('; ')},400);if((e as {code?:string}).code==='23505')return json({error:'Duplicate record or question; import rolled back'},409);console.error('API failure',e instanceof Error?e.name:'unknown');return json({error:'Service unavailable. Check database configuration.'},503)}}
+async function handle(req:NextRequest,ctx:{params:Promise<{path?:string[]}>}){return applyAuthCookies(req,await handleResponse(req,ctx));}
 export const GET=handle;export const POST=handle;export const PATCH=handle;export const PUT=handle;export const DELETE=handle;

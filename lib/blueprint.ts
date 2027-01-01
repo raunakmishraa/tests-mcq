@@ -11,7 +11,7 @@ export const blueprint = {
 } as const;
 export const topics=blueprint.subjects.flatMap(s=>s.topics.map(([id,name,weight])=>({id,name,weight,subject:s.id,subjectName:s.name})));
 export type Rule={correct:number;incorrect:number;unanswered:number};
-export type Item={id:string;topic:string;subject:string;stem:string;options:string[];correct:number;explanation:string;source:string;demo:boolean};
+export type Item={id:string;topic:string;subject:string;stem:string;options:string[];correct:number;explanation:string;source:string;demo:boolean;level?:string;difficulty?:string};
 export type Answer={selected:number|null;flagged:boolean;version:number};
 export function grade(items:Item[],answers:Record<string,Answer>,rule:Rule){
   const summary={correct:0,incorrect:0,unanswered:0,score:0,total:items.length,subjects:{} as Record<string,{correct:number;incorrect:number;unanswered:number;score:number;total:number}>};

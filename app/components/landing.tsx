@@ -79,7 +79,7 @@ export const questions = [
   ['Are these official exam past questions?', 'No. The current questions are original sample items for testing the platform. Verified editorial question banks will be added separately.'],
   ['How are mock exams scored?', 'Each exam follows its official scoring rule, including CEE-UG (+1.00 / −0.25), IOE (−10% negative marking), Loksewa (−20%), and no negative marking for CTEVT, NMCLE, and NEC.'],
   ['Can I practice on my phone?', 'Yes. Every screen, from daily MCQs and syllabus browsers to timed mocks and review, works smoothly on phones down to 390px wide.'],
-  ['Will my daily practice streak sync across devices?', 'The public daily MCQ streak stays in your browser via localStorage. Signed in practice attempts and revision queues are stored separately in your account.'],
+  ['Will my daily practice streak sync across devices?', 'Your daily MCQ streak is saved in your account when signed in. Guest daily practice stays in your browser.'],
   ['Can I buy a paid subscription now?', 'Not yet. The platform is open for free testing; paid plans and checkout are not enabled yet.'],
   ['Is ठीक Nepal affiliated with MEC, TU, or PSC?', 'No. ठीक Nepal is an independent exam preparation platform. Always verify official notices directly with the respective exam authority.'],
 ] as const;
@@ -311,21 +311,32 @@ function DailyChallenge({ initialDay }: { initialDay: string }) {
   const [day, setDay] = useState(initialDay);
   const [history, setHistory] = useState<DailyHistory>({});
   const [loaded, setLoaded] = useState(false);
+  const [account, setAccount] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dailyError, setDailyError] = useState('');
 
   useEffect(() => {
+    let active=true;
+    async function loadDaily(){
+      try{
+        const session=await fetch('/api/v1/auth/session',{cache:'no-store'});
+        if(!session.ok)throw Error('Could not check your session.');
+        const {authenticated}=await session.json();
+        if(!active)return;setAccount(Boolean(authenticated));
+        if(authenticated){const response=await fetch('/api/v1/daily',{cache:'no-store'});if(!response.ok)throw Error('Could not load your daily progress.');const data=await response.json();if(active){setHistory(validHistory(data.history));setDay(data.day);}}
+        else{try{setHistory(validHistory(JSON.parse(localStorage.getItem(DAILY_STORAGE_KEY)??'{}')))}catch{}}
+        if(active){setLoaded(true);setDailyError('');}
+      }catch(e){if(active){setDailyError((e as Error).message);setLoaded(false);}}
+    }
+    void loadDaily();
     const refresh = () => setDay(nepalDay());
     refresh();
-    try { setHistory(validHistory(JSON.parse(localStorage.getItem(DAILY_STORAGE_KEY) ?? '{}'))); }
-    catch {}
-    setLoaded(true);
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(()=>{refresh();if(document.visibilityState==='visible')void loadDaily()}, 30_000);
     const onStorage = (e: StorageEvent) => {
-      if (e.key === DAILY_STORAGE_KEY) {
-        try { setHistory(validHistory(JSON.parse(e.newValue ?? '{}'))); } catch {}
-      }
+      if(e.key===DAILY_STORAGE_KEY||e.key==='mcq.auth.logout')void loadDaily();
     };
     window.addEventListener('storage', onStorage);
-    return () => { window.clearInterval(timer); window.removeEventListener('storage', onStorage); };
+    return () => { active=false;window.clearInterval(timer); window.removeEventListener('storage', onStorage); };
   }, []);
 
   const q = dailyQuestion(day);
@@ -336,8 +347,9 @@ function DailyChallenge({ initialDay }: { initialDay: string }) {
   const streak = practiceStreak(history, day);
   const dates = recentDays(day);
 
-  function choose(i: number) {
-    if (!loaded || answered) return;
+  async function choose(i: number) {
+    if (!loaded || answered || saving) return;
+    if(account){setSaving(true);setDailyError('');try{const r=await fetch('/api/v1/daily',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({selected:i})});const data=await r.json();if(!r.ok)throw Error(data.error||'Progress could not be saved. Try again.');setHistory(validHistory(data.history));setDay(data.day)}catch(e){setDailyError((e as Error).message)}finally{setSaving(false)}return;}
     const next = { ...history, [day]: i };
     setHistory(next);
     try { localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(next)); }
@@ -375,12 +387,13 @@ function DailyChallenge({ initialDay }: { initialDay: string }) {
         </div>
 
         <div className="lp-daily-content">
+          {dailyError&&<p role="alert" className="lp-daily-meta">{dailyError}</p>}
           <p className="lp-daily-meta">
             {topic?.subjectName ?? 'CEE'} · {topic?.name}
           </p>
           <h3>{q.stem}</h3>
 
-          <fieldset className="lp-options" disabled={!loaded || answered}>
+          <fieldset className="lp-options" disabled={!loaded || answered || saving}>
             <legend className="sr-only">Choose one answer to reveal the explanation</legend>
             {q.options.map((option, i) => {
               const correct = answered && i === q.correct;
@@ -426,6 +439,7 @@ function DailyChallenge({ initialDay }: { initialDay: string }) {
             <p className="title-4">
               {loaded ? `${streak} day${streak === 1 ? '' : 's'} streak` : 'Practice streak'}
             </p>
+            {account&&<Link href="/app">View workspace streak</Link>}
             <div className="lp-week" aria-label="Practice history for the last seven days">
               {dates.map(d => (
                 <span

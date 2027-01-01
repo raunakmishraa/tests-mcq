@@ -1,0 +1,28 @@
+/* Admin layout: readable data, distinct actions, no overlapping chart labels. */
+.admin-workspace { --section-accent: #c2410c; }
+:root[data-theme="dark"] .admin-workspace { --section-accent: #ff8b53; }
+.admin-workspace .heading h1, .admin-workspace .panel h2,
+.admin-workspace .admin-coverage h2 { color: var(--section-accent); }
+.admin-workspace .heading { align-items: flex-start; gap: 1rem; }
+.admin-workspace .ws-card, .admin-workspace .ws-kpi-card { border-radius: 12px; min-width: 0; }
+.admin-workspace .ws-kpi-top { align-items: flex-start; }
+.admin-workspace .ws-kpi-card small { color: var(--muted); }
+.admin-workspace .split { flex-wrap: wrap; gap: .75rem; }
+.admin-workspace .ws-dataset-banner { background: var(--light-surface); border-left: 3px solid var(--brand); }
+.admin-workspace .ws-dataset-banner-info { min-width: 0; }
+.admin-workspace .ws-inline-badges { flex-wrap: wrap; row-gap: .5rem; }
+.admin-workspace .ws-dist-meta { flex-wrap: wrap; row-gap: .25rem; }
+.admin-workspace .ws-pipeline-legend { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.admin-workspace .topic-row, .admin-workspace .course-admin-list a { overflow-wrap: anywhere; }
+.admin-workspace .question-list summary { min-width: 0; }
+.admin-workspace .ws-q-head { min-width: 0; overflow-wrap: anywhere; }
+.admin-workspace .chapter-editor-row { min-width: 0; }
+.ws-chart-legend { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; font-size: 12px; color: var(--muted); margin: 0 0 .75rem; }
+.admin-confirm { border: 1px solid var(--light-border); border-radius: 14px; padding: 1.5rem; width: min(440px,calc(100% - 2rem)); color: var(--ink); background: var(--light-base); }
+.admin-confirm::backdrop { background: rgba(0,0,0,.55); }
+.admin-confirm h2 { color: var(--ink); margin: 0 0 .75rem; }
+.admin-confirm p { color: var(--muted); margin-bottom: 1.5rem; }
+.admin-confirm .actions { display: flex; justify-content: flex-end; gap: .6rem; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) {
+ .admin-workspace *, .admin-workspace *::before, .admin-workspace *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

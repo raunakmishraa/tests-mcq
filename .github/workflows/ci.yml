@@ -28,11 +28,19 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify owner migrations with restricted runtime login
+        env:
+          PGPASSWORD: ci-only-password
+          RUNTIME_SMOKE_DATABASE_URL: postgresql://postgres:ci-only-password@127.0.0.1:5432/tests_mcq_runtime_smoke
+        run: |
+          createdb -h 127.0.0.1 -U postgres tests_mcq_runtime_smoke
+          node tests/runtime-db.mjs
       - name: Prepare disposable test database
         run: |
           cat > .env.local <<'ENV'
           DATABASE_URL=postgresql://postgres:ci-only-password@127.0.0.1:5432/tests_mcq
           DEMO_MODE=true
+          QUESTION_SOURCE=db
           AUTH_MODE=local-demo
           ADMIN_EMAIL=admin@example.test
           ADMIN_PASSWORD=temporary-admin-pass

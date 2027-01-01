@@ -2,6 +2,9 @@ import {createServerClient} from '@supabase/ssr';
 import {NextRequest, NextResponse} from 'next/server';
 import {isSecureCookie} from './supabase-auth';
 
+const pending = new WeakMap<NextRequest, (response:NextResponse)=>NextResponse>();
+export function applyAuthCookies(req:NextRequest,response:NextResponse){return pending.get(req)?.(response)??response;}
+
 /**
  * Route handlers must explicitly attach Supabase PKCE/session cookies to their
  * returned response. Mutating next/headers cookies alone can lose Set-Cookie
@@ -35,5 +38,6 @@ export function oauthRouteClient(req: NextRequest, origin: string) {
     response.headers.set('Referrer-Policy', 'no-referrer');
     return response;
   };
+  pending.set(req,apply);
   return {client, apply};
 }

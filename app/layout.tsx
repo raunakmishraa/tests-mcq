@@ -7,6 +7,7 @@ import './landing.css';
 import './workspace.css';
 import './courses.css';
 import './appearance.css';
+import './admin-workspace.css';
 import type { Metadata } from 'next';
 
 const LOGO_URL = '/assets/aistudio/____Nepal___Orange_Logo___6_Editable_Layers_8f4534a7.png';

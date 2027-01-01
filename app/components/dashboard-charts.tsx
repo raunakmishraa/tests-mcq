@@ -13,7 +13,7 @@ export function AnimatedNumber({
   duration?: number;
 }) {
   const [display, setDisplay] = useState(value);
-  const prevRef = useRef(0);
+  const prevRef = useRef(value);
 
   useEffect(() => {
     const prefersReduced =
@@ -156,22 +156,13 @@ export function ActivityChart({
   target: number;
 }) {
   const peak = Math.max(target, ...days.map(d => d.answered), 1);
-  const targetPct = Math.min(100, Math.round((target / peak) * 100));
 
   return (
     <div className="ws-activity-wrap">
+      {target > 0 && <p className="ws-chart-legend"><span aria-hidden="true" className="ws-legend-dot" style={{background:"#16A34A"}}/> Goal: {target} questions/day</p>}
       <div className="ws-activity-chart" role="list" aria-label="Last 7 days activity">
-        {target > 0 && (
-          <div
-            className="ws-target-line"
-            style={{ bottom: `calc(28px + ${targetPct}% * 0.72)` }}
-            aria-hidden="true"
-          >
-            <span>Goal {target}</span>
-          </div>
-        )}
         {days.map((d, idx) => {
-          const heightPct = d.answered ? Math.max(8, Math.round((d.answered / peak) * 100)) : 0;
+          const heightPct = d.answered ? Math.round((d.answered / peak) * 100) : 0;
           const accPct =
             d.answered && d.correct !== undefined
               ? Math.round((d.correct / d.answered) * 100)
@@ -234,7 +225,7 @@ export function DistributionBars({
               <div
                 className="ws-dist-fill"
                 style={{
-                  width: `${item.count > 0 ? Math.max(3, pct) : 0}%`,
+                  width: `${item.count > 0 ? pct : 0}%`,
                   background: item.color ?? 'var(--brand)',
                   transitionDelay: `${idx * 50}ms`,
                 }}

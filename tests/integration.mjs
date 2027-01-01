@@ -59,6 +59,36 @@ try{
  const review=(await request('attempts/'+a+'/results','GET',undefined,s)).data;assert.equal(review.items.length,2);assert.ok('correct' in review.items[0]);assert.equal(score.unanswered,1);
  const study=(await request('study','GET',undefined,s)).data;
  assert.equal(study.completed,1);assert.equal(study.remaining,8);assert.equal(study.stats.reduce((n,t)=>n+t.correct+t.incorrect,0),1);
+ const fresh=(await request('attempts/'+a+'/retake','POST',{requestKey:randomUUID()},s,201)).data.id;
+ const replay=(await request('attempts/'+fresh,'GET',undefined,s)).data;
+ assert.equal(replay.items.length,2);
+ assert.equal(replay.items[0].id,first);
+ assert.equal(Object.keys(replay.answers).length,0);
+ assert.ok(Math.abs(Date.parse(replay.expiresAt)-Date.parse(replay.serverNow)-108000)<10000);
+ await request('attempts/'+a+'/retake','POST',{requestKey:randomUUID()},other,404);
+ const daily=(await request('daily','POST',{selected:2},s)).data;
+ assert.equal(daily.history[daily.day],2);
+ assert.equal((await request('daily','GET',undefined,s)).data.streak,1);
+ assert.equal((await request('daily','GET',undefined,other)).data.streak,0);
+ // Exercise deterministic external UUID snapshots with no questions row/FK.
+ const external=randomUUID(),synthetic={id:external,topic:'mechanics',subject:'physics',stem:'Synthetic question from a live sheet?',options:['Alpha','Beta','Gamma','Delta'],correct:1,explanation:'Synthetic test explanation.',source:'Original',demo:false,level:'Basic'};
+ const ext=(await db.query("INSERT INTO attempts(user_id,blueprint_id,mode,request_key,items,rule) SELECT user_id,blueprint_id,'practice',$2,$3::jsonb,rule FROM attempts WHERE id=$1 RETURNING id",[a,randomUUID(),JSON.stringify([synthetic])])).rows[0].id;
+ await request('attempts/'+ext+'/answers/'+external,'PUT',{selected:0,flagged:false,version:0},s);
+ await request('attempts/'+ext+'/submit','POST',undefined,s);
+ await request('bookmarks/'+external,'POST',undefined,s);
+ assert.ok((await request('bookmarks','GET',undefined,s)).data.bookmarks.some(x=>x.id===external));
+ await request('bookmarks/'+external,'DELETE',undefined,s);
+ await request('reports','POST',{questionId:external,reason:'Synthetic report for external question'},s);
+ assert.ok((await request('mistakes?setId='+ext,'GET',undefined,s)).data.mistakes.some(x=>x.id===external));
+ assert.equal((await request('mistakes?setId='+ext,'GET',undefined,other)).data.mistakes.length,0);
+ await request('mistakes/'+external,'DELETE',undefined,s);
+ assert.ok(!(await request('mistakes?setId='+ext,'GET',undefined,s)).data.mistakes.some(x=>x.id===external));
+ // Remove the synthetic row locally so legacy coverage assertions still use the original attempt.
+ await db.query('DELETE FROM reports WHERE question_id=$1',[external]);
+ await db.query('DELETE FROM revision_items WHERE question_id=$1',[external]);
+ await db.query('DELETE FROM mistake_dismissals WHERE question_id=$1',[external]);
+ await db.query('DELETE FROM attempts WHERE id=$1',[ext]);
+
  const rev=(await request('study/revision','GET',undefined,s)).data.items;
  assert.equal(rev.length,1);assert.equal(rev[0].id,first);assert.ok(!('correct' in rev[0]));
  assert.equal((await request('study/revision','GET',undefined,other)).data.items.length,0);
