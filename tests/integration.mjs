@@ -21,6 +21,16 @@ try{
  const other=(await request('auth/signup','POST',{email:email2,name:'Other Student',password})).cookie;
  const admin=(await request('auth/login','POST',{email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD})).cookie;
  const reviewer=(await request('auth/login','POST',{email:process.env.REVIEWER_EMAIL,password:process.env.REVIEWER_PASSWORD})).cookie;
+ if(process.env.EDITOR_EMAIL && process.env.EDITOR_PASSWORD){
+  const editor=(await request('auth/login','POST',{email:process.env.EDITOR_EMAIL,password:process.env.EDITOR_PASSWORD})).cookie;
+  assert.equal((await request('me','GET',undefined,editor)).data.user.role,'editor');
+  await request('admin/questions','GET',undefined,editor);
+  await request('admin/sheets','GET',undefined,editor);
+  await request('admin/entitlements','POST',{email,days:30},editor,403);
+  await request('admin/courses','POST',{id:'forbidden-course',name:'Forbidden',shortName:'Forbidden',category:'Engineering',description:'Forbidden role control.'},editor,403);
+ }
+ await request('admin/sheets','GET',undefined,reviewer,403);
+
  await request('me','PATCH',{name:'Test Student',goal:'MBBS'},s);
  await request('admin/questions','GET',undefined,s,403);
  await request('admin/sheets','GET',undefined,s,403);

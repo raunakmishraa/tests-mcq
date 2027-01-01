@@ -115,3 +115,39 @@ ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS question_count integer;
 ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS duration_minutes integer;
 ALTER TABLE course_catalog ADD COLUMN IF NOT EXISTS syllabus jsonb NOT NULL DEFAULT '[]'::jsonb;
 
+
+-- Server-owned application model: browser roles never read questions or scores.
+-- Hosted Supabase: dedicated runtime role is granted narrow DML, never auth schema
+-- privileges or database-owner credentials. The role is provisioned separately.
+DO $$ DECLARE t text; r text; BEGIN
+ FOREACH t IN ARRAY ARRAY['users','sessions','auth_limits','blueprints','questions','attempts','bookmarks','entitlements','reports','audit_events','plans','orders','payment_events','study_settings','revision_items','sheet_imports','course_catalog','blueprint_revisions','chapter_sheet_sources'] LOOP
+  EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t);
+  EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC',t);
+  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=r) THEN EXECUTE format('REVOKE ALL ON TABLE public.%I FROM %I',t,r); END IF;
+  END LOOP;
+ END LOOP;
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN REVOKE ALL ON SEQUENCE public.audit_events_id_seq FROM anon; END IF;
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN REVOKE ALL ON SEQUENCE public.audit_events_id_seq FROM authenticated; END IF;
+ REVOKE ALL ON SEQUENCE public.audit_events_id_seq FROM PUBLIC;
+ IF to_regclass('auth.users') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='users_auth_user_id_fkey' AND conrelid='public.users'::regclass) THEN
+  ALTER TABLE public.users ADD CONSTRAINT users_auth_user_id_fkey FOREIGN KEY(auth_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
+ END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS entitlement_user_expiry_idx ON entitlements(user_id,ends_at) WHERE NOT revoked;
+CREATE INDEX IF NOT EXISTS attempts_user_mode_started_idx ON attempts(user_id,mode,started_at DESC);
+
+-- The hosted app runs through this restricted group, not a database owner.
+-- Plain local PostgreSQL CI can continue to use its disposable owner.
+DO $$ DECLARE t text; BEGIN
+ IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tests_mcq_runtime') THEN
+  GRANT USAGE ON SCHEMA public TO tests_mcq_runtime;
+  FOREACH t IN ARRAY ARRAY['users','sessions','auth_limits','blueprints','questions','attempts','bookmarks','entitlements','reports','audit_events','plans','orders','payment_events','study_settings','revision_items','sheet_imports','course_catalog','blueprint_revisions','chapter_sheet_sources'] LOOP
+   EXECUTE format('GRANT SELECT,INSERT,UPDATE,DELETE ON TABLE public.%I TO tests_mcq_runtime',t);
+   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename=t AND policyname='server_runtime_only') THEN
+    EXECUTE format('CREATE POLICY server_runtime_only ON public.%I TO tests_mcq_runtime USING (true) WITH CHECK (true)',t);
+   END IF;
+  END LOOP;
+  GRANT USAGE,SELECT ON SEQUENCE public.audit_events_id_seq TO tests_mcq_runtime;
+ END IF;
+END $$;

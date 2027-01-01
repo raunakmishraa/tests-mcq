@@ -31,6 +31,9 @@
   --wrong-soft: #FEF2F2;
   --wrong-border: #FECACA;
 
+  --font-geist: 'Geist Variable';
+  --font-geist-mono: 'Geist Mono Variable';
+  --font-devanagari: 'Noto Sans Devanagari Variable';
   --font-sans: var(--font-geist), var(--font-devanagari), ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
 }

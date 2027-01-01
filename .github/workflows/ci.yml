@@ -14,7 +14,7 @@ jobs:
           POSTGRES_DB: tests_mcq
         ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d tests_mcq"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -38,6 +38,8 @@ jobs:
           ADMIN_PASSWORD=temporary-admin-pass
           REVIEWER_EMAIL=reviewer@example.test
           REVIEWER_PASSWORD=temporary-reviewer-pass
+          EDITOR_EMAIL=editor@example.test
+          EDITOR_PASSWORD=temporary-editor-pass
           APP_ORIGIN=http://127.0.0.1:3000
           ENV
           npm run db:setup
@@ -50,6 +52,9 @@ jobs:
             if curl -fsS http://127.0.0.1:3000/api/v1/health; then break; fi
             sleep 1
           done
-          npm run test:landing
-          npm run test:browser
-          npm run test:integration
+          curl -fsS http://127.0.0.1:3000/api/v1/health
+          failed=0
+          npm run test:landing || failed=1
+          npm run test:browser || failed=1
+          npm run test:integration || failed=1
+          exit "$failed"

@@ -32,6 +32,8 @@ export default function GalaxyFooter() {
     let height = 0;
     let stars: Star[] = [];
     let raf = 0;
+    let visible = false;
+    let lastFrame = 0;
     const pointer = { x: -999, y: -999, tx: -999, ty: -999 };
     const glow = { value: 0, target: 0 };
 
@@ -70,6 +72,13 @@ export default function GalaxyFooter() {
     };
 
     const draw = (time: number) => {
+      raf = 0;
+      if (!visible || document.hidden) return;
+      if (!reducedMotion && time - lastFrame < 32) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      lastFrame = time;
       ctx.clearRect(0, 0, width, height);
 
       glow.value += (glow.target - glow.value) * 0.1;
@@ -168,7 +177,7 @@ export default function GalaxyFooter() {
         }
       }
 
-      raf = requestAnimationFrame(draw);
+      if (!reducedMotion) raf = requestAnimationFrame(draw);
     };
 
     const onMove = (e: PointerEvent) => {
@@ -186,7 +195,20 @@ export default function GalaxyFooter() {
     observer.observe(footer);
     resize();
 
-    raf = requestAnimationFrame(draw);
+    const start = () => {
+      if (visible && !document.hidden && !raf) raf = requestAnimationFrame(draw);
+    };
+    const visibility = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting);
+      if (visible) start();
+      else { cancelAnimationFrame(raf); raf = 0; }
+    });
+    visibility.observe(footer);
+    const onVisibility = () => {
+      if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+      else start();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     footer.addEventListener('pointerenter', onMove, { passive: true });
     footer.addEventListener('pointermove', onMove, { passive: true });
     footer.addEventListener('pointerleave', onLeave);
@@ -194,6 +216,8 @@ export default function GalaxyFooter() {
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      visibility.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
       footer.removeEventListener('pointerenter', onMove);
       footer.removeEventListener('pointermove', onMove);
       footer.removeEventListener('pointerleave', onLeave);

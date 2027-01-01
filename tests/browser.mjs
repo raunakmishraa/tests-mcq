@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base);
- await page.getByRole('heading',{name:'Prepare for your next exam, one question at a time.'}).waitFor();
+ await page.getByRole('heading',{name:/Crack the exam\s*one question at a time/}).waitFor();
  await page.getByRole('link',{name:'Start practicing'}).first().click();
  await page.getByLabel('Full name').fill('Browser Tester');
  await page.getByLabel('Email address').fill('browser-'+Date.now()+'@example.test');
@@ -31,7 +31,7 @@ try{
  await page.getByRole('button',{name:'Save plan'}).click();
  await page.getByText('Study preferences saved.').waitFor();
  await page.getByRole('link',{name:'Courses',exact:true}).click();
- await page.getByRole('link',{name:'Medical CEE, available demo preview'}).click();
+ await page.getByRole('link',{name:'CEE-UG (MECEE-BL), live'}).click();
  await page.getByRole('link',{name:/Physics/}).click();
  await page.getByRole('link',{name:/Mechanics/}).click();
  await page.getByRole('heading',{name:'Chapter MCQs'}).waitFor();
@@ -99,6 +99,11 @@ try{
  await admin.getByLabel('Sheet tab and range').fill('Motion!A1:N501');
  await admin.getByRole('button',{name:'Save chapter source'}).click();
  await admin.getByText('Chapter sheet source saved.').waitFor();
+ await admin.reload();
+ await admin.getByLabel('Google Sheet URL or ID').waitFor();
+ await admin.waitForFunction(()=>Array.from(document.querySelectorAll('input')).some(i=>i.value==='test_sheet_123'&&!i.disabled));
+ assert.equal(await admin.getByLabel('Google Sheet URL or ID').inputValue(),'test_sheet_123');
+ assert.equal(await admin.getByLabel('Sheet tab and range').inputValue(),'Motion!A1:N501');
  assert.deepEqual(errors,[]);
  console.log('Browser smoke passed: landing, registration, dashboard, practice, save, 360px layout, results, staff login, question bank, import preview, no-code course and chapter creation, responsive editor, saved chapter sheet source.');
 }finally{await browser.close();}

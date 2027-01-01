@@ -10,6 +10,7 @@ See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for No
 See [Landing page redesign and verification](docs/10-landing-redesign.md) for the marketing interface and daily demo challenge.
 See [Phase 2 — student/admin workspace and integrations](docs/11-phase-2-student-admin-supabase-sheets.md) for Supabase Auth/Postgres and private Google Sheets setup.
 See [Course catalog and chapter library](docs/12-course-catalog-and-chapter-library.md) for the exam-independent course discovery and weighted question-bank structure.
+See [Deployment and Supabase integration](docs/14-connected-supabase-deployment.md) for the migration, private environment configuration, four-role test accounts, OAuth setup, and optimization roadmap.
 See [Admin-managed courses and chapter Sheets](docs/13-admin-course-management.md) for no-code course configuration, chapter weightage and private spreadsheet imports.
 
 ## Design-first planning pack

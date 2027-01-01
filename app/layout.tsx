@@ -1,27 +1,13 @@
-import { Geist, Geist_Mono, Noto_Sans_Devanagari } from 'next/font/google';
+// Bundled fonts remove the network-dependent Google font download at build time.
+import '@fontsource-variable/geist';
+import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/noto-sans-devanagari';
 import './globals.css';
 import './landing.css';
 import './workspace.css';
 import './courses.css';
+import './appearance.css';
 import type { Metadata } from 'next';
-
-const geist = Geist({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-geist',
-});
-
-const geistMono = Geist_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-geist-mono',
-});
-
-const notoDevanagari = Noto_Sans_Devanagari({
-  subsets: ['devanagari'],
-  weight: ['400', '500', '600'],
-  variable: '--font-devanagari',
-});
 
 const LOGO_URL = '/assets/aistudio/____Nepal___Orange_Logo___6_Editable_Layers_8f4534a7.png';
 const title = 'ठीक Nepal | Entrance, License and Public Service MCQ Preparation';
@@ -55,9 +41,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${geistMono.variable} ${notoDevanagari.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: "(function(){try{var m=localStorage.getItem('thik-nepal-appearance');if(m!=='light'&&m!=='dark')m='system';document.documentElement.dataset.appearance=m;document.documentElement.dataset.theme=(m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light';}catch(e){}})();" }}/>
+      </head>
       <body>{children}</body>
     </html>
   );
