@@ -1,2 +1,2 @@
 ID,Subject,Topic,Question,Option A,Option B,Option C,Option D,Key,Answer,Explanation,Level,Type,Source,Item
-PHY-001,Physics,Electricity,A point charge of +4 μC is isolated in vacuum. Use k = 9 × 10⁹ SI and evaluate at 0.3 m from it. Find energy of a +2 μC test charge there?,0.24 J,0.18 J,0.72 J,0.96 J,A,0.24 J,"V = kQ/r. E = V/r. Energy of a test charge q is qV. Result = 0.24 J.",Advanced,Challenge,Original,
+DEMO-001,Physics,Mechanics,In this illustrative CSV sample what is 2 plus 2?,4,5,6,7,A,4,This synthetic entry demonstrates the required columns.,Basic,Template,Original example,

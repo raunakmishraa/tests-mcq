@@ -3,12 +3,11 @@ import { parse } from 'csv-parse/sync';
 import type { CourseBlueprint } from './course-model';
 import { flatten } from './course-model';
 import type { Item } from './blueprint';
-import { loadCeeDataset } from './cee-dataset';
 import { parseImport, type QuestionInput } from './content';
 import { readSheet, sheetSettings, validSource } from './sheets';
 import { DIFFICULTY_TO_LEVEL } from './profile-options';
 
-export type QuestionSourceKind = 'google-sheet' | 'dataset' | 'database' | 'none';
+export type QuestionSourceKind = 'google-sheet' | 'database' | 'none';
 
 export type BankItem = Item & {
   difficulty: 'easy' | 'medium' | 'hard';
@@ -117,7 +116,7 @@ function toBankItem(
 ): BankItem {
   const meta = subjectMap.get(q.topic);
   const code = q.questionCode?.trim() || '';
-  const id = deterministicQuestionId(courseId, code || `${q.topic}\0${q.stem.trim().toLowerCase()}\0${index}`);
+  const id = deterministicQuestionId(courseId, code || `${q.topic}\0${q.stem.trim().toLowerCase()}`);
   return {
     id,
     topic: q.topic,
@@ -225,7 +224,7 @@ async function fetchServiceAccountBank(
 }
 
 /**
- * Loads the active external question bank (Google Sheet live -> optional local PEA-CEE-1000 fallback).
+ * Loads the active external question bank from the configured Google Sheet.
  * Returns null when the app should read from the Supabase `questions` table instead.
  */
 export async function loadLiveQuestionBank(
@@ -234,13 +233,13 @@ export async function loadLiveQuestionBank(
   options: { forceRefresh?: boolean } = {}
 ): Promise<LoadedBank | null> {
   const status = sheetSourceStatus();
-  const mode = status.mode; // 'auto' | 'sheet' | 'dataset' | 'db'
+  const mode = status.mode;
 
-  if (mode === 'db') return null;
+  if (mode === 'db' && process.env.DEMO_MODE === 'true') return null;
 
   // Currently the primary live Sheet / PEA-CEE-1000 dataset serves the CEE-UG bank.
   const isCee = courseId === 'cee';
-  if (!isCee && mode !== 'sheet') return null;
+  if (!isCee) return null;
 
   const canUseSheet = status.serviceReady || status.csvConfigured;
   if (canUseSheet && isCee) {
@@ -253,56 +252,24 @@ export async function loadLiveQuestionBank(
       const bank = status.serviceReady
         ? await fetchServiceAccountBank(courseId, config)
         : await fetchPublishedCsvBank(courseId, config, (process.env.GOOGLE_SHEET_CSV_URL ?? '').trim());
+      if (new Set(bank.items.map(q=>q.id)).size !== bank.items.length) throw Error('Duplicate question identities in sheet');
       sheetCache = { key: cacheKey, bank, expiresAt: now + cacheTtlMs() };
       return bank;
     } catch (err) {
       // Serve stale snapshot if available so an active student session never crashes on transient API blips.
-      if (sheetCache && sheetCache.key === cacheKey) {
+      if (sheetCache && sheetCache.key === cacheKey && now - sheetCache.expiresAt < 3600000) {
         return {
           ...sheetCache.bank,
           warning: (err as Error).message,
         };
       }
       if (mode === 'sheet') throw err;
-      // In auto mode, fall back cleanly to local dataset when Sheets temporarily fails.
-      if (isCee) {
-        const fallback = loadDatasetBank(courseId, config);
-        if (fallback) {
-          return { ...fallback, warning: 'Google Sheet unreachable (' + (err as Error).message + '); serving cached PEA-CEE-1000 bank.' };
-        }
-      }
       throw err;
     }
   }
 
-  if (mode === 'sheet') {
-    throw Error(
-      'Google Sheet source is not configured. Set GOOGLE_SHEET_ID + service account credentials OR GOOGLE_SHEET_CSV_URL.'
-    );
-  }
-
-  // Auto / dataset mode for CEE when Sheets credentials are not set yet.
-  if (isCee && (mode === 'dataset' || mode === 'auto')) {
-    return loadDatasetBank(courseId, config);
-  }
-
+  if (isCee) throw Error('Google Sheet source is not configured. Set GOOGLE_SHEET_ID and service account credentials or GOOGLE_SHEET_CSV_URL.');
   return null;
-}
-
-export function loadDatasetBank(courseId: string, config: CourseBlueprint): LoadedBank | null {
-  try {
-    const { rows } = loadCeeDataset();
-    if (!rows.length) return null;
-    const subjectMap = buildSubjectMap(config);
-    return {
-      source: 'dataset',
-      sourceLabel: 'PEA-CEE-1000 dataset',
-      items: rows.map((r, i) => toBankItem(courseId, r, subjectMap, i)),
-      syncedAt: new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
 }
 
 export function summarizeCoverage(

@@ -44,6 +44,7 @@ export const phoneSchema = z
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
   phone: phoneSchema.optional().transform(v => (v ? v : null)),
+  imageUrl: z.string().trim().max(2048).nullable().optional(),
   goal: z.string().trim().min(2).max(80).refine(
     v => (ALLOWED_GOAL_VALUES as readonly string[]).includes(v),
     'Select a valid target exam program'

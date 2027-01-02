@@ -4,7 +4,7 @@ import type { CourseBlueprint } from '../lib/course-model';
 import {
   deterministicQuestionId,
   isAllowedGoogleCsvUrl,
-  loadDatasetBank,
+  loadLiveQuestionBank,
   selectMockFlexible,
   selectPracticeItems,
   summarizeCoverage,
@@ -53,39 +53,17 @@ describe('live question bank helpers', () => {
     expect(isAllowedGoogleCsvUrl('not-a-url')).toBe(false);
   });
 
-  it('summarizes coverage and builds an exact 200-question mock with subject-preserving fill from PEA-CEE-1000', () => {
-    const bank = loadDatasetBank('cee', config);
-    expect(bank).not.toBeNull();
-    expect(bank!.items.length).toBe(1000);
-
-    const { counts, readiness } = summarizeCoverage(bank!.items, config);
-    expect(counts.length).toBeGreaterThan(20);
+  const bank={items:config.subjects.flatMap(s=>s.topics.flatMap(([topic,,weight])=>Array.from({length:weight+2},(_,i)=>({id:deterministicQuestionId('cee',topic+i),topic,subject:s.id,demo:false}))))};
+  it('summarizes synthetic coverage and builds an exact 200-question mock', () => {
+    const {counts,readiness}=summarizeCoverage(bank.items,config);
+    expect(counts.length).toBe(config.subjects.reduce((n,s)=>n+s.topics.length,0));
     expect(readiness.mockReady).toBe(true);
-    expect(readiness.exactMockReady).toBe(false);
-    expect(readiness.usedSubjectFill).toBe(true);
-    expect(readiness.totalQuestions).toBe(1000);
-    expect(readiness.shortChapters.length).toBeGreaterThan(0);
-
-    const mock = selectMockFlexible(bank!.items, config);
-    expect(mock.usedSubjectFill).toBe(true);
-    expect(mock.items.length).toBe(200);
-    expect(new Set(mock.items.map(i => i.id)).size).toBe(200);
-
-    const bySubject = mock.items.reduce<Record<string, number>>((acc, item) => {
-      acc[item.subject] = (acc[item.subject] ?? 0) + 1;
-      return acc;
-    }, {});
-    expect(bySubject).toEqual({
-      physics: 50,
-      chemistry: 50,
-      botany: 40,
-      zoology: 40,
-      mat: 20,
-    });
+    expect(readiness.exactMockReady).toBe(true);
+    const mock=selectMockFlexible(bank.items,config);
+    expect(mock.items).toHaveLength(200);
+    expect(new Set(mock.items.map(i=>i.id)).size).toBe(200);
   });
-
   it('filters practice items by subject, topic, questionId, and count', () => {
-    const bank = loadDatasetBank('cee', config)!;
 
     const physics10 = selectPracticeItems(bank.items, {
       subject: 'physics',

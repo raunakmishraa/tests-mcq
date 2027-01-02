@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const base=process.env.APP_ORIGIN||'http://localhost:3000';
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}: {})});
 try {
-  const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base);
   await page.getByRole('heading',{name:/Crack the exam\s*one question at a time/}).waitFor();

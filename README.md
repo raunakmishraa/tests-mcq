@@ -6,12 +6,12 @@
 
 ## Run locally
 
-See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for Node 24+, PostgreSQL, development staff accounts, sample data, content import, tests and outstanding launch requirements. No live payment gateway or deployment is included. Supabase and Google Sheets require dedicated project credentials; no existing Supabase organization or project is connected.
+See [Phase 1 implementation and setup](docs/09-phase-1-implementation.md) for Node 24+, PostgreSQL, development staff accounts, sample data, content import, tests and outstanding launch requirements. No live payment gateway is included. The connected dedicated Supabase schema and test identities have been initialized; use the private restricted runtime connection for this existing instance, not local demo setup. The CEE question bank is fetched server-side from the configured Google Sheet; no bundled dataset or bank import is required.
 See [Landing page redesign and verification](docs/10-landing-redesign.md) for the marketing interface and daily demo challenge.
 See [Phase 2 — student/admin workspace and integrations](docs/11-phase-2-student-admin-supabase-sheets.md) for Supabase Auth/Postgres and private Google Sheets setup.
 See [Course catalog and chapter library](docs/12-course-catalog-and-chapter-library.md) for the exam-independent course discovery and weighted question-bank structure.
 See [Deployment and Supabase integration](docs/14-connected-supabase-deployment.md) for the migration, private environment configuration, four-role test accounts, OAuth setup, and optimization roadmap.
-See [Admin-managed courses and chapter Sheets](docs/13-admin-course-management.md) for no-code course configuration, chapter weightage and private spreadsheet imports.
+See [Admin-managed courses and chapter Sheets](docs/13-admin-course-management.md) for no-code course configuration, chapter weightage and live Sheet inspection.
 
 ## Design-first planning pack
 1. [Product requirements](docs/01-product-requirements.md)
@@ -30,7 +30,7 @@ Practice realistic CEE questions with chapterwise drills, configurable exam-styl
 - **Never** hard-code MEC formats globally; exam blueprints are versioned and program-group-specific.
 - Freeze assessment question/answer snapshots at attempt start; grade only on the server.
 - First release is a responsive web app/PWA (no native app dependency).
-- A question requires editorial review and explicit provenance before publication.
+- Treat the connected Sheet as the reviewed source for CEE; editors must validate revisions before changing the live sheet. Existing attempts retain their snapshots.
 - Official syllabus reference is the MEC **2026 third-revised** bachelor-level CEE PDF; verify before changing exam rules.
 - This is an independent preparation product, not MEC's official site or a claim of endorsement.
 

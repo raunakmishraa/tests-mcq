@@ -11,9 +11,7 @@ import {
   Database,
   FileText,
   MagnifyingGlass,
-  Plus,
   ShieldCheck,
-  UploadSimple,
   Users,
   WarningCircle,
 } from '@phosphor-icons/react';
@@ -152,7 +150,7 @@ const fmtDate = (d: string) =>
     timeZone: 'Asia/Kathmandu',
   });
 
-function usePolled<T>(path: string, intervalMs = 15000) {
+function usePolled<T>(path: string, intervalMs = 60000) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -181,7 +179,7 @@ function usePolled<T>(path: string, intervalMs = 15000) {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void load(true);
     }, intervalMs);
-    const onFocus = () => void load(true);
+    const onFocus = () => { if (document.visibilityState === 'visible') void load(true); };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
     return () => {
@@ -223,7 +221,7 @@ const SUBJECT_COLORS: Record<string, string> = {
 export function AdminOverviewPanel({ me }: { me: AdminMe }) {
   const canImport = staffPageAllowed(me.user.role, 'import');
   const { data, error, updatedAt, refreshing, reload } =
-    usePolled<AdminOverviewData>('admin/overview', 15000);
+    usePolled<AdminOverviewData>('admin/overview', 60000);
   const [refreshingSheet, setRefreshingSheet] = useState(false);
   const [sheetMsg, setSheetMsg] = useState('');
   const [sheetErr, setSheetErr] = useState('');
@@ -279,13 +277,9 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
     const dbCount = (data.byTopic ?? [])
       .filter(t => chapterIds.has(t.topic))
       .reduce((acc, t) => acc + t.count, 0);
-    const datasetCount = data.dataset?.bySubject.find(
-      x => x.name.toLowerCase() === s.id || x.name.toLowerCase() === s.name.toLowerCase()
-    )?.count;
     return {
       label: s.name,
-      count: dbCount > 0 ? dbCount : (datasetCount ?? 0),
-      hint: dbCount > 0 ? 'in bank' : 'in PEA-CEE-1000',
+      count: dbCount,
       color: SUBJECT_COLORS[s.name] ?? 'var(--brand)',
     };
   });
@@ -315,18 +309,18 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
       })));
 
   return (
-    <div className="dashboard-flow">
+    <div className="dashboard-flow admin-workspace">
       <div className="heading">
         <div>
-          <h1>Content operations</h1>
-          <p>Live question bank readiness, editorial pipeline, and CEE dataset status.</p>
+          <h1>Content overview</h1>
+          <p>Monitor your courses, questions and learner activity.</p>
         </div>
         <div className="ws-heading-actions">
           <LiveSyncControl updatedAt={updatedAt} onRefresh={() => void reload()} refreshing={refreshing} />
           {canImport && (
-            <Link className="btn primary" href="/admin/import">
-              <UploadSimple size={16} weight="bold" />
-              Import bank
+            <Link className="btn primary" href="/admin/sheets">
+              <Database size={16} weight="bold" />
+              Sheet connection
             </Link>
           )}
         </div>
@@ -340,7 +334,7 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
             </div>
             <div>
               <div className="ws-inline-badges">
-                <h2>{data.liveBank.sourceLabel}</h2>
+                <h2>Live question bank</h2>
                 {liveReady && (
                   <span className="soft-label">
                     {liveReady.totalQuestions.toLocaleString('en-US')} MCQs
@@ -366,7 +360,7 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
                   ? data.liveBank.warning
                   : data.liveBank.source === 'google-sheet'
                     ? 'Practice and mock tests fetch directly from your connected Google Sheet without importing into Supabase.'
-                    : 'Serving the built-in PEA-CEE-1000 fallback bank. Connect GOOGLE_SHEET_ID or GOOGLE_SHEET_CSV_URL to switch to your live Sheet.'}
+                    : 'No live Sheet bank available. Check server configuration before starting a CEE test.'}
               </p>
             </div>
           </div>
@@ -394,11 +388,11 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
       <div className="ws-kpi-grid ws-kpi-4">
         <div className="panel ws-kpi-card">
           <div className="ws-kpi-top">
-            <span>Published</span>
+            <span>Editorially published</span>
             <CheckCircle size={18} className="ws-kpi-icon" />
           </div>
           <strong><AnimatedNumber value={published} /></strong>
-          <small>Visible to students</small>
+          <small>Reviewed database items</small>
         </div>
         <div className="panel ws-kpi-card">
           <div className="ws-kpi-top">
@@ -431,7 +425,7 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
           <div className="split">
             <div>
               <h2>Editorial pipeline</h2>
-              <p>Track questions from draft import to independent publication.</p>
+              <p>Reviewed database content</p>
             </div>
             <Link className="textlink" href="/admin/review">
               Review queue <ArrowRight size={15} />
@@ -485,7 +479,7 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
           <div className="split">
             <div>
               <h2>Subject distribution</h2>
-              <p>Question count across the 5 CEE Group I subjects.</p>
+              <p>Coverage across the exam subjects.</p>
             </div>
             <span className="soft-label">
               {bySubjectTotals.reduce((a, b) => a + b.count, 0).toLocaleString('en-US')} total
@@ -498,40 +492,12 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
           <div className="split">
             <div>
               <h2>Toughness mix</h2>
-              <p>Balance between Basic, Standard, and Advanced items.</p>
+              <p>Basic, Standard and Advanced.</p>
             </div>
           </div>
           <DistributionBars items={levelItems} />
         </section>
       </div>
-
-      {data.dataset && canImport && (
-        <section className="panel ws-card ws-dataset-banner">
-          <div className="ws-dataset-banner-info">
-            <div className="task-icon">
-              <Database size={21} />
-            </div>
-            <div>
-              <div className="ws-inline-badges">
-                <h2>PEA-CEE-1000 ready to sync</h2>
-                <span className="soft-label">{data.dataset.total} MCQs</span>
-              </div>
-              <p>
-                Structured dataset with question codes, subject, subtopic, options, answer key,
-                explanation, and toughness level.
-              </p>
-            </div>
-          </div>
-          <div className="actions">
-            <Link className="btn secondary" href="/admin/sheets">
-              Google Sheets
-            </Link>
-            <Link className="btn primary" href="/admin/import">
-              Inspect & import <ArrowRight size={16} />
-            </Link>
-          </div>
-        </section>
-      )}
 
       <div className="two-grid">
         <section className="panel ws-card">
@@ -575,11 +541,7 @@ export function AdminOverviewPanel({ me }: { me: AdminMe }) {
   );
 }
 
-export function CeeDatasetSyncPanel({
-  courseId,
-  demoEnabled,
-  onImported,
-}: {
+export function CeeDatasetSyncPanel(_props: {
   courseId: string;
   demoEnabled: boolean;
   onImported?: () => void;
@@ -589,10 +551,7 @@ export function CeeDatasetSyncPanel({
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [page, setPage] = useState(1);
-  const [license, setLicense] = useState('Original / PEA-CEE-1000 editorial set');
-  const [demo, setDemo] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+
   const [err, setErr] = useState('');
   const [data, setData] = useState<{
     items: CeePreviewItem[];
@@ -612,6 +571,7 @@ export function CeeDatasetSyncPanel({
 
   useEffect(() => {
     let active = true;
+    setData(null); setErr("");
     const params = new URLSearchParams({
       subject,
       level,
@@ -631,51 +591,24 @@ export function CeeDatasetSyncPanel({
     };
   }, [subject, level, debounced, page]);
 
-  async function importSelection() {
-    setBusy(true);
-    setErr('');
-    setMsg('');
-    try {
-      const res = await apiJson('admin/dataset/cee', 'POST', {
-        courseId,
-        subject,
-        level,
-        demo: demoEnabled ? demo : false,
-        license,
-      });
-      setMsg(
-        `Imported ${res.imported} draft question${res.imported === 1 ? '' : 's'} (${res.skipped} duplicate${res.skipped === 1 ? '' : 's'} skipped).`
-      );
-      onImported?.();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section className="panel ws-card">
       <div className="split">
         <div>
           <div className="ws-inline-badges">
-            <h2>PEA-CEE-1000 dataset</h2>
-            {data && <span className="soft-label">{data.stats.total} verified rows</span>}
+            <h2>Live CEE question preview</h2>
+            {data && <span className="soft-label">{data.stats?.total ?? data.total} available rows</span>}
           </div>
           <p>
-            Configured with question codes, subjects, subtopics, options, answer keys,
-            explanations, and toughness levels.
+            Inspect the questions currently fetched from your connected Sheet. Changes belong in the Sheet.
           </p>
         </div>
-        <a href="/assets/aistudio/PEA-CEE-1000_37b3203e" download="PEA-CEE-1000.csv" className="btn secondary">
-          Download CSV
-        </a>
       </div>
 
       {data && (
         <div className="ws-dataset-summary">
           <div className="ws-mini-chips">
-            {data.stats.bySubject.map(s => (
+            {(data.stats?.bySubject ?? []).map(s => (
               <button
                 key={s.name}
                 type="button"
@@ -691,7 +624,7 @@ export function CeeDatasetSyncPanel({
             ))}
           </div>
           <div className="ws-mini-chips">
-            {data.stats.byLevel.map(l => (
+            {(data.stats?.byLevel ?? []).map(l => (
               <button
                 key={l.level}
                 type="button"
@@ -746,35 +679,11 @@ export function CeeDatasetSyncPanel({
         </select>
       </div>
 
-      <div className="ws-import-controls">
-        <label>
-          License / provenance label
-          <input value={license} onChange={e => setLicense(e.target.value)} />
-        </label>
-        {demoEnabled && (
-          <label className="checkline">
-            <input type="checkbox" checked={demo} onChange={e => setDemo(e.target.checked)} />
-            Mark as demo sample
-          </label>
-        )}
-        <button
-          type="button"
-          className="btn primary"
-          disabled={busy || !data || data.total === 0}
-          onClick={importSelection}
-        >
-          {busy
-            ? 'Importing…'
-            : `Import ${data ? data.total : ''} ${subject === 'all' && level === 'all' ? 'as drafts' : 'matching drafts'}`}
-        </button>
-      </div>
-
       {err && <NoticeBox error>{err}</NoticeBox>}
-      {msg && <NoticeBox>{msg}</NoticeBox>}
-
+      {!data && !err && <div className="workspace-skeleton" role="status" aria-label="Loading live question preview"><span/><span/><span/></div>}
       {data && (
         <div className="question-list">
-          {data.items.map(item => (
+          {(data.items ?? []).map(item => (
             <details key={item.questionCode || item.stem}>
               <summary>
                 <div className="ws-q-head">
